@@ -1,0 +1,41 @@
+{
+	"dm_type": "/datum/bt_node/subtree/sp_crew_fight",
+	"bindings": {
+		"spfight1": {
+			"label": "target_key",
+			"default": "BB_SP_ATTACKER"
+		}
+	},
+	"type": "sequence",
+	"children": [
+		{
+			"type": "selector",
+			"children": [
+				{
+					"type": "leaf",
+					"behavior": "/datum/bt_node/ai_behavior/sp_equip_best_weapon"
+				},
+				{
+					"type": "leaf",
+					"behavior": "/datum/bt_node/ai_behavior/succeed"
+				}
+			]
+		},
+		{
+			"type": "leaf",
+			"behavior": "/datum/bt_node/ai_behavior/move_to_target",
+			"vars": {
+				"target_key": "$spfight1",
+				"required_dist": 1,
+				"finish_on_arrival": true
+			}
+		},
+		{
+			"type": "leaf",
+			"behavior": "/datum/bt_node/ai_behavior/sp_attack_target",
+			"vars": {
+				"target_key": "$spfight1"
+			}
+		}
+	]
+}

@@ -707,6 +707,13 @@
 	. = ..()
 	if(!isliving(attacker) || attacker == pawn)
 		return
+	// A colleague's baton or disabler shot that found us in the scrum is not an attack. Three officers closed on
+	// one schemer, two of them hit each other, each took the other for an attacker, and the detective stunned,
+	// cuffed, wrote up and jailed a security officer while the schemer was walked to the same cell.
+	var/mob/living/living_attacker = attacker
+	if(istype(living_attacker.ai_controller, /datum/ai_controller/sp_crew/security))
+		clear_blackboard_key(BB_SP_ATTACKER)
+		return
 	set_blackboard_key(BB_SP_INCIDENT_TARGET, attacker)
 	set_blackboard_key(BB_SP_INCIDENT_LOCATION, get_turf(attacker))
 

@@ -69,10 +69,12 @@
 
 /// Passes while there is a scheme still to finish.
 /datum/bt_node/decorator/sp_has_active_scheme
+	/// The kind of scheme this passes for: any, unless a subtype says.
+	var/scheme_type = /datum/sp_scheme
 
 /datum/bt_node/decorator/sp_has_active_scheme/check_condition(datum/ai_controller/controller)
 	var/datum/sp_scheme/scheme = controller.blackboard[BB_SP_SCHEME]
-	return istype(scheme) && !scheme.complete
+	return istype(scheme, scheme_type) && !scheme.complete
 
 /**
  * Works out what the scheme wants us at right now. Latches completion first (so the shift we picked the
@@ -262,3 +264,155 @@
 		if(istype(candidate, item_type) && candidate.Adjacent(pawn))
 			return candidate
 	return null
+
+// --- The kill scheme -----------------------------------------------------------------------------------
+
+/**
+ * Pursue a kill scheme (/datum/sp_scheme/kill): keep near the target, wait for a moment when nobody can see,
+ * and then it is the fight subtree everybody has (sp_crew_fight.bt.json), pointed at the target. Afterwards the
+ * body is put in a closet. Nothing here swings anything: the leaves below only decide when, and where the body goes.
+ */
+/datum/bt_node/subtree/sp_crew_scheme_kill
+	behavior_tree_json = "code/modules/spacestation_sp/ai/sp_crew_scheme_kill.bt.json"
+
+/datum/bt_node/decorator/sp_has_active_scheme/steal
+	scheme_type = /datum/sp_scheme/steal
+
+/datum/bt_node/decorator/sp_has_active_scheme/kill
+	scheme_type = /datum/sp_scheme/kill
+
+/// A target who hits back is no reason to run from them and call security.
+/datum/ai_controller/sp_crew/antagonist/on_attacked(datum/source, atom/attacker)
+	var/datum/sp_scheme/kill/scheme = blackboard[BB_SP_SCHEME]
+	if(istype(scheme) && attacker == scheme.target())
+		return
+	return ..()
+
+/// Passes while the scheme's target is dead and lying somewhere, with the body still to be dealt with.
+/datum/bt_node/decorator/sp_scheme_body_waiting
+
+/datum/bt_node/decorator/sp_scheme_body_waiting/check_condition(datum/ai_controller/controller)
+	var/datum/sp_scheme/kill/scheme = controller.blackboard[BB_SP_SCHEME]
+	if(!istype(scheme) || scheme.body_dealt_with)
+		return FALSE
+	var/mob/living/carbon/human/body = scheme.target()
+	var/mob/living/pawn = controller.pawn
+	return !QDELETED(body) && body.stat == DEAD && isturf(body.loc) && body.z == pawn?.z
+
+/**
+ * Whether this is the moment. An attempt already under way carries on until SP_STRIKE_TIME is up, then is broken
+ * off and the schemer lies low for SP_KILL_RETRY. Otherwise it begins only beside the target, with
+ * nobody else awake in sight of either of them (sp_alone_together()). A target who never offers one is given up
+ * on after SP_KILL_PATIENCE (sp_scheme_patience).
+ */
+/datum/bt_node/ai_behavior/sp_await_opening
+
+/datum/bt_node/ai_behavior/sp_await_opening/perform(seconds_per_tick, datum/ai_controller/controller)
+	var/mob/living/carbon/human/pawn = controller.pawn
+	var/datum/sp_scheme/kill/scheme = controller.blackboard[BB_SP_SCHEME]
+	var/mob/living/carbon/human/target = istype(scheme) ? scheme.target() : null
+	if(!istype(pawn) || QDELETED(target) || target.stat == DEAD)
+		controller.clear_blackboard_key(BB_SP_STRIKE_SINCE)
+		return AI_BEHAVIOR_INSTANT | AI_BEHAVIOR_FAILED
+	var/started = controller.blackboard[BB_SP_STRIKE_SINCE]
+	if(!isnull(started))
+		if(world.time - started <= SP_STRIKE_TIME)
+			return AI_BEHAVIOR_INSTANT | AI_BEHAVIOR_SUCCEEDED
+		controller.clear_blackboard_key(BB_SP_STRIKE_SINCE)
+		controller.set_blackboard_key(BB_SP_KILL_COOLDOWN, world.time + SP_KILL_RETRY)
+		sp_free_hands(pawn)
+		sp_record("antag.attempt_abandoned")
+		log_sp("[pawn.real_name] broke off from [target.real_name] in [get_area_name(pawn)]")
+		return AI_BEHAVIOR_INSTANT | AI_BEHAVIOR_FAILED
+	if(world.time < (controller.blackboard[BB_SP_KILL_COOLDOWN] || 0))
+		return AI_BEHAVIOR_INSTANT | AI_BEHAVIOR_FAILED
+	// Beside them, not a few tiles behind: two crew walk at one speed, and a schemer who began three tiles back
+	// from a target on their way somewhere spent the whole of the first live attempt never closing the gap.
+	if(get_dist(pawn, target) > 1 || !sp_alone_together(pawn, target))
+		return AI_BEHAVIOR_INSTANT | AI_BEHAVIOR_FAILED
+	controller.set_blackboard_key(BB_SP_STRIKE_SINCE, world.time)
+	sp_record("antag.attempt")
+	log_sp("[pawn.real_name] found [target.real_name] alone in [get_area_name(target)]")
+	return AI_BEHAVIOR_INSTANT | AI_BEHAVIOR_SUCCEEDED
+
+/**
+ * Beside the body: picks a closet for it (sp_find_hiding_closet(), never one already tried) and takes hold. With
+ * no closet in reach, or after SP_HIDE_TRIES, the body is left where it lies and the scheme is over.
+ */
+/datum/bt_node/ai_behavior/sp_find_hiding_place
+
+/datum/bt_node/ai_behavior/sp_find_hiding_place/perform(seconds_per_tick, datum/ai_controller/controller)
+	var/mob/living/carbon/human/pawn = controller.pawn
+	var/datum/sp_scheme/kill/scheme = controller.blackboard[BB_SP_SCHEME]
+	var/mob/living/carbon/human/body = istype(scheme) ? scheme.target() : null
+	if(!istype(pawn) || QDELETED(body) || !isturf(body.loc) || !body.Adjacent(pawn))
+		return AI_BEHAVIOR_DELAY | AI_BEHAVIOR_FAILED
+	controller.clear_blackboard_key(BB_SP_STRIKE_SINCE)
+	sp_free_hands(pawn)
+	var/obj/structure/closet/closet = length(scheme.tried_closets) >= SP_HIDE_TRIES ? null : sp_find_hiding_closet(body, pawn, scheme.tried_closets)
+	var/turf/spot = isnull(closet) ? null : sp_closet_spot(closet, pawn)
+	if(isnull(spot) || (pawn.pulling != body && !pawn.start_pulling(body, supress_message = TRUE)))
+		scheme.body_dealt_with = TRUE
+		controller.clear_blackboard_key(BB_SP_HIDE_CLOSET)
+		controller.clear_blackboard_key(BB_SP_HIDE_SPOT)
+		sp_record("antag.left_body")
+		log_sp("[pawn.real_name] left [body.real_name] where they lay in [get_area_name(body)]")
+		scheme.check_progress(controller)
+		return AI_BEHAVIOR_DELAY | AI_BEHAVIOR_FAILED
+	scheme.tried_closets += closet
+	controller.set_blackboard_key(BB_SP_HIDE_CLOSET, closet)
+	controller.set_blackboard_key(BB_SP_HIDE_SPOT, spot)
+	return AI_BEHAVIOR_DELAY | AI_BEHAVIOR_SUCCEEDED
+
+/// Beside the closet with the body in tow: in it goes (sp_hide_body_in()). Async.
+/datum/bt_node/ai_behavior/sp_hide_body
+	VAR_PRIVATE/mob/living/carbon/human/body
+	VAR_PRIVATE/obj/structure/closet/closet
+
+/datum/bt_node/ai_behavior/sp_hide_body/perform(seconds_per_tick, datum/ai_controller/controller)
+	var/async_flags = handle_async()
+	if(async_flags)
+		return async_flags
+	var/mob/living/carbon/human/pawn = controller.pawn
+	var/datum/sp_scheme/kill/scheme = controller.blackboard[BB_SP_SCHEME]
+	body = istype(scheme) ? scheme.target() : null
+	closet = controller.blackboard[BB_SP_HIDE_CLOSET]
+	if(!istype(pawn) || QDELETED(body) || QDELETED(closet) || !closet.Adjacent(pawn) || !body.Adjacent(pawn))
+		return AI_BEHAVIOR_DELAY | AI_BEHAVIOR_FAILED
+	return start_async()
+
+/datum/bt_node/ai_behavior/sp_hide_body/perform_async(datum/ai_controller/controller)
+	var/datum/sp_scheme/kill/scheme = controller.blackboard[BB_SP_SCHEME]
+	var/hidden = sp_hide_body_in(controller, body, closet)
+	if(!async_still_valid())
+		return
+	controller.clear_blackboard_key(BB_SP_HIDE_CLOSET)
+	controller.clear_blackboard_key(BB_SP_HIDE_SPOT)
+	if(hidden && istype(scheme))
+		scheme.body_dealt_with = TRUE
+		scheme.check_progress(controller)
+	finish_async(AI_BEHAVIOR_DELAY | (hidden ? AI_BEHAVIOR_SUCCEEDED : AI_BEHAVIOR_FAILED))
+
+/datum/bt_node/ai_behavior/sp_hide_body/finish_action(datum/ai_controller/controller, succeeded)
+	body = null
+	closet = null
+	return ..()
+
+/**
+ * Gives up on a target who has offered no opening in SP_KILL_PATIENCE and picks another (lose_patience()). A leaf of
+ * its own, ticked beside the walk rather than after it: a walk to somebody shut in a department can sit waiting on
+ * the pathfinder for minutes, and with the clock behind it a schemer trailed the clown for nine minutes and stood
+ * outside medbay for ten before turning to anybody else.
+ */
+/datum/bt_node/ai_behavior/sp_scheme_patience
+
+/datum/bt_node/ai_behavior/sp_scheme_patience/perform(seconds_per_tick, datum/ai_controller/controller)
+	var/datum/sp_scheme/kill/scheme = controller.blackboard[BB_SP_SCHEME]
+	if(!istype(scheme) || scheme.killed || controller.blackboard_key_exists(BB_SP_STRIKE_SINCE))
+		return AI_BEHAVIOR_INSTANT | AI_BEHAVIOR_SUCCEEDED
+	if(world.time - (controller.blackboard[BB_SP_KILL_SINCE] || world.time) <= SP_KILL_PATIENCE)
+		return AI_BEHAVIOR_INSTANT | AI_BEHAVIOR_SUCCEEDED
+	// Whatever walk is under way was to the old target: with the key gone it ends, and the next pass sets off for the new one.
+	if(scheme.lose_patience(controller))
+		controller.clear_blackboard_key(BB_SP_SCHEME_TARGET)
+	return AI_BEHAVIOR_INSTANT | AI_BEHAVIOR_SUCCEEDED

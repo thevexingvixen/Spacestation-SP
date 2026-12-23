@@ -139,6 +139,10 @@ SUBSYSTEM_DEF(spacestation_sp)
 		addtimer(CALLBACK(src, PROC_REF(debug_arrest)), 3 MINUTES)
 	if(CONFIG_GET(flag/sp_debug_body))
 		addtimer(CALLBACK(src, PROC_REF(debug_body)), 150 SECONDS)
+	if(CONFIG_GET(flag/sp_debug_killer))
+		addtimer(CALLBACK(src, PROC_REF(debug_make_antagonist), SP_SCHEME_KILL), 90 SECONDS)
+	if(CONFIG_GET(flag/sp_debug_creatures))
+		addtimer(CALLBACK(src, PROC_REF(debug_creatures)), 2 MINUTES)
 	if(CONFIG_GET(flag/sp_debug_stand_in))
 		addtimer(CALLBACK(src, PROC_REF(debug_stand_in)), 2 MINUTES)
 
@@ -166,10 +170,10 @@ SUBSYSTEM_DEF(spacestation_sp)
  * and are not the one meant to be catching them.
  */
 /// Picking a target asks the pathfinder, which sleeps, and a timer callback is no place to do that.
-/datum/controller/subsystem/spacestation_sp/proc/debug_make_antagonist()
-	INVOKE_ASYNC(src, PROC_REF(do_debug_make_antagonist))
+/datum/controller/subsystem/spacestation_sp/proc/debug_make_antagonist(kind = SP_SCHEME_STEAL)
+	INVOKE_ASYNC(src, PROC_REF(do_debug_make_antagonist), kind)
 
-/datum/controller/subsystem/spacestation_sp/proc/do_debug_make_antagonist()
+/datum/controller/subsystem/spacestation_sp/proc/do_debug_make_antagonist(kind = SP_SCHEME_STEAL)
 	var/list/datum/job/pool = sp_get_crew_job_pool()
 	for(var/datum/job/job as anything in shuffle(pool))
 		if(ispath(sp_controller_for_job(job), /datum/ai_controller/sp_crew/security))
@@ -187,13 +191,51 @@ SUBSYSTEM_DEF(spacestation_sp)
 			if(!isnull(somewhere))
 				crew.forceMove(somewhere)
 				log_sp("debug: moved [crew.real_name] onto the station, into [get_area_name(somewhere)]")
-		var/datum/sp_scheme/scheme = sp_make_thief(crew.ai_controller)
+		// A kill scheme is cast the way the arrest lever casts its arrest: somebody who is by themselves just now,
+		// with the schemer put down a few tiles off. Three rounds went on a schemer trailing the clown round the
+		// station and standing outside medbay, which is the scheme working and shows none of it. Failing anybody
+		// alone, the scheme picks for itself and waits.
+		var/mob/living/carbon/human/mark
+		if(kind == SP_SCHEME_KILL)
+			for(var/mob/living/carbon/human/other as anything in shuffle(ai_crew))
+				if(isnull(sp_pick_kill_target(crew, list(other))) || length(sp_witnesses(other) - crew))
+					continue
+				var/turf/near = sp_stand_in_spot(other, 3) || sp_stand_in_spot(other, 2)
+				if(isnull(near))
+					continue
+				mark = other
+				crew.forceMove(near)
+				log_sp("debug: put [crew.real_name] down near [other.real_name], who is alone in [get_area_name(other)]")
+				break
+		var/datum/sp_scheme/scheme = (kind == SP_SCHEME_KILL) ? sp_make_killer(crew.ai_controller, mark) : sp_make_thief(crew.ai_controller)
 		if(isnull(scheme))
-			log_sp("debug: spawned antagonist [crew.real_name] but found nothing worth stealing")
+			log_sp("debug: spawned antagonist [crew.real_name] but found [kind == SP_SCHEME_KILL ? "nobody to go for" : "nothing worth stealing"]")
 			return
 		log_sp("debug: spawned antagonist [crew.real_name] ([job.title]) with scheme: [scheme.name]")
 		return
 	log_sp("debug: could not spawn an antagonist")
+
+/**
+ * Debug helper: space carp in a corridor, so the crew's and security's answer to a creature can be watched: the
+ * sighting called in, crew with something to hand standing their ground and the rest running, officers putting it
+ * down. A carp goes for the first person it sees, which is what makes it a threat (sp_hostile_creature()).
+ */
+/datum/controller/subsystem/spacestation_sp/proc/debug_creatures(count = 2)
+	// In sight of somebody in a corridor: the first pair were put in a hallway nobody walked down for four minutes.
+	var/turf/where
+	for(var/mob/living/carbon/human/crew as anything in shuffle(ai_crew))
+		if(crew.stat != STABLE || !istype(get_area(crew), /area/station/hallway) || istype(crew.ai_controller, /datum/ai_controller/sp_crew/security))
+			continue
+		where = sp_stand_in_spot(crew, 4) || sp_stand_in_spot(crew, 3)
+		if(!isnull(where))
+			break
+	where ||= sp_hallway_spot()
+	if(isnull(where))
+		log_sp("debug: wanted carp, but there is no corridor to put them in")
+		return
+	for(var/i in 1 to count)
+		new /mob/living/basic/carp(where)
+	log_sp("debug: [count] space carp loose in [get_area_name(where)]")
 
 /**
  * Debug helper: a murder. Somebody standing somewhere public, who is neither security nor command, is killed where they

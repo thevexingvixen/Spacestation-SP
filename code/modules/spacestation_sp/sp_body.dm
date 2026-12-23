@@ -288,8 +288,10 @@ GLOBAL_LIST_EMPTY(sp_body_verdicts)
 		return findings
 	var/list/ignore = list(body.real_name, detective.real_name)
 	var/list/atom/looked_at = list()
-	// The body's clothes only while it is here to be looked at; on a tray in the morgue it is out of the scene.
+	// The body's clothes, and the body itself, which whoever dragged it left their prints on, only while it is
+	// here to be looked at; on a tray in the morgue it is out of the scene.
 	if(isturf(body.loc) && body.Adjacent(detective))
+		looked_at += body
 		for(var/obj/item/worn as anything in body.get_equipped_items())
 			looked_at += worn
 		around = get_turf(body)

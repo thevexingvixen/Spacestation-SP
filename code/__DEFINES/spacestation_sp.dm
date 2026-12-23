@@ -898,6 +898,43 @@
 /// How far round the dead the detective looks for what was dropped.
 #define SP_SCENE_RANGE 3
 
+// --- Combat: creatures, and crew who stand their ground (sp_combat.dm, ai/sp_combat_behaviors.dm) ------
+
+/// The least force something carried must have before a crew member will face a creature with it.
+#define SP_FIGHT_MIN_FORCE 10
+/// The least a creature's bite must do before it counts as a danger: a carp does 20, a rat 5, a mouse nothing.
+#define SP_CREATURE_MIN_DAMAGE 8
+/// A creature already called in by somebody is not called in again by anybody for this long.
+#define SP_CREATURE_REPORT_GAP (30 SECONDS)
+/// A crime record entry for somebody taken in for violence, so there is a sentence to serve.
+#define SP_CRIME_ASSAULT "assault"
+/// How long before the same prisoner is written up for violence again.
+#define SP_ASSAULT_REFILE (5 MINUTES)
+/// Killer: the closets already tried for the body, so a walk that fails moves on to another.
+#define SP_HIDE_TRIES 3
+
+// --- The kill scheme (sp_antagonist.dm, ai/sp_antagonist_behaviors.dm) ----------------------------------
+
+/// What kind of scheme a kit is for.
+#define SP_SCHEME_STEAL "steal"
+#define SP_SCHEME_KILL "kill"
+/// Killer: when the scheme was handed out, and when the first blow landed on the current attempt.
+#define BB_SP_KILL_SINCE "sp_kill_since"
+#define BB_SP_STRIKE_SINCE "sp_strike_since"
+/// Killer: no new attempt before this, after one was broken off.
+#define BB_SP_KILL_COOLDOWN "sp_kill_cooldown"
+/// Killer: the closet the body is going into, and the tile beside it to stand on.
+#define BB_SP_HIDE_CLOSET "sp_hide_closet"
+#define BB_SP_HIDE_SPOT "sp_hide_spot"
+/// How long a killer follows a target without an opening before picking another.
+#define SP_KILL_PATIENCE (5 MINUTES)
+/// How long one attempt may take once the first blow has landed, chasing included.
+#define SP_STRIKE_TIME (30 SECONDS)
+/// How long a killer lies low after breaking an attempt off.
+#define SP_KILL_RETRY (1 MINUTES)
+/// How far from the body a killer looks for a closet to put it in.
+#define SP_HIDE_RANGE 20
+
 // --- The traitor's kit (sp_antagonist.dm) ---------------------------------------------------------------
 
 /// The door a thief is hacking open just now, so a dozen bumps against it are one hack and not twelve.

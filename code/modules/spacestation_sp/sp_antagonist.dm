@@ -82,6 +82,194 @@
 		return known
 	return sp_nearest_steal_item(pawn, target_type)
 
+// --- Kill somebody --------------------------------------------------------------------------------
+
+/**
+ * Kill one crew member when nobody is looking, and hide the body. The traitor's second cut (docs/03 §5): the
+ * target is followed until they are alone, held and struck with the knife from the uplink, and put in a closet,
+ * and the killer goes back to work. What the station makes of it is step 2's: whoever finds the body, the
+ * paddles if the body is fresh enough, the detective reading the prints the grip left on the dead's clothes.
+ */
+/datum/sp_scheme/kill
+	var/datum/weakref/target_ref
+	var/target_name = "somebody"
+	/// Latched when the target has died, so one revived is not a target again.
+	var/killed = FALSE
+	/// Set when the body is in a closet, or when hiding it was given up on.
+	var/body_dealt_with = FALSE
+	/// Closets already tried for the body, so a walk that fails moves on to another.
+	var/list/tried_closets = list()
+
+/datum/sp_scheme/kill/proc/set_target(mob/living/carbon/human/target)
+	target_ref = WEAKREF(target)
+	target_name = target?.real_name || "somebody"
+	name = "kill [target_name] and hide the body"
+
+/// The target never offered an opening: pick another, and start the clock again. TRUE if there was another to pick.
+/datum/sp_scheme/kill/proc/lose_patience(datum/ai_controller/sp_crew/controller)
+	var/mob/living/carbon/human/pawn = controller?.pawn
+	controller?.set_blackboard_key(BB_SP_KILL_SINCE, world.time)
+	var/mob/living/carbon/human/other = sp_pick_kill_target(pawn, exclude = target())
+	if(isnull(other))
+		return FALSE
+	sp_record("antag.kill_retarget")
+	log_sp("[pawn?.real_name] gave up waiting for [target_name] to be alone and turned to [other.real_name]")
+	set_target(other)
+	return TRUE
+
+/datum/sp_scheme/kill/proc/target()
+	return target_ref?.resolve()
+
+/datum/sp_scheme/kill/evaluate(datum/ai_controller/sp_crew/controller)
+	var/mob/living/carbon/human/target = target()
+	if(QDELETED(target))
+		return TRUE
+	if(target.stat == DEAD)
+		killed = TRUE
+	if(!killed)
+		return FALSE
+	// In a closet, on a tray, in a bag: hidden, or taken by somebody, which is as good.
+	if(!isturf(target.loc))
+		return TRUE
+	return body_dealt_with
+
+/datum/sp_scheme/kill/current_goal_atom(datum/ai_controller/sp_crew/controller)
+	var/mob/living/pawn = controller?.pawn
+	var/mob/living/carbon/human/target = target()
+	if(QDELETED(pawn) || QDELETED(target) || target.z != pawn.z)
+		return null
+	if(target.stat != DEAD)
+		return target
+	if(isturf(target.loc) && !body_dealt_with)
+		return target
+	return null
+
+/**
+ * Somebody to kill: an AI crew member on this level who is neither security nor command, since those carry
+ * weapons and answer to the alert ladder, and not another schemer. Players are not targets yet: that is a
+ * decision for when the player's side of antagonists is built (docs/03 §9). `candidates` is for tests.
+ */
+/proc/sp_pick_kill_target(mob/living/carbon/human/killer, list/candidates, mob/living/exclude)
+	if(QDELETED(killer))
+		return null
+	if(isnull(candidates))
+		candidates = SSspacestation_sp.ai_crew
+	var/list/could = list()
+	for(var/mob/living/carbon/human/crew as anything in candidates)
+		if(crew == killer || crew == exclude || crew.stat == DEAD || crew.z != killer.z || !isnull(crew.client))
+			continue
+		if(istype(crew.ai_controller, /datum/ai_controller/sp_crew/security) || istype(crew.ai_controller, /datum/ai_controller/sp_crew/antagonist))
+			continue
+		if(sp_is_authority(crew))
+			continue
+		could += crew
+	return length(could) ? pick(could) : null
+
+/// Gives `controller` a scheme to kill a chosen (or picked) crew member. Returns the scheme, or null.
+/proc/sp_make_killer(datum/ai_controller/sp_crew/controller, mob/living/carbon/human/target)
+	var/mob/living/carbon/human/pawn = controller?.pawn
+	if(QDELETED(pawn))
+		return null
+	sp_issue_uplink_kit(controller, SP_SCHEME_KILL)
+	// Somebody the schemer can walk to with their own card, for choice: there is no doorjack in this kit, and a
+	// target shut in a department is one to wait five minutes outside. A few tries, then anybody. Sleeps.
+	if(isnull(target))
+		var/datum/ai_movement/jps/sp_crew/movement = /datum/ai_movement/jps/sp_crew
+		for(var/attempt in 1 to 4)
+			var/mob/living/carbon/human/candidate = sp_pick_kill_target(pawn)
+			if(isnull(candidate))
+				break
+			target = candidate
+			if(length(get_path_to(pawn, candidate, initial(movement.maximum_length), 1, pawn.get_access())))
+				break
+	if(isnull(target))
+		log_sp("no kill target for [pawn.real_name]: nobody on the station they would go for")
+		return null
+	var/datum/sp_scheme/kill/scheme = new()
+	scheme.set_target(target)
+	controller.set_blackboard_key(BB_SP_SCHEME, scheme)
+	controller.set_blackboard_key(BB_SP_KILL_SINCE, world.time)
+	sp_record("antag.kill_target")
+	log_sp("[pawn.real_name] ([pawn.mind?.assigned_role?.title || "crew"]) is now up to something: [scheme.name]")
+	return scheme
+
+/// Whether nobody else awake can see either of them: the one test a killer makes before striking. Players count, as they would.
+/proc/sp_alone_together(mob/living/killer, mob/living/target)
+	if(QDELETED(killer) || QDELETED(target))
+		return FALSE
+	for(var/mob/living/carbon/human/other in viewers(SP_WITNESS_RANGE, target) | viewers(SP_WITNESS_RANGE, killer))
+		if(other == killer || other == target || other.stat != STABLE || other.is_blind())
+			continue
+		return FALSE
+	return TRUE
+
+/// The knife a killer carries, or null.
+/proc/sp_killer_knife(mob/living/who)
+	return locate(/obj/item/knife/combat) in who?.get_all_contents_type(/obj/item/knife/combat)
+
+/**
+ * The nearest closet within reach of the body that a killer can open, nobody in it, a maintenance one for
+ * choice: not a locked locker, not one that is welded. Crates count; a body in a crate is as hidden as one in
+ * a locker, until somebody opens it.
+ */
+/proc/sp_find_hiding_closet(atom/near, mob/living/killer, list/ignored)
+	var/obj/structure/closet/best
+	var/best_score = -INFINITY
+	for(var/obj/structure/closet/closet in range(SP_HIDE_RANGE, near))
+		if(closet.locked || closet.welded || !isturf(closet.loc) || istype(closet, /obj/structure/closet/body_bag) || (closet in ignored))
+			continue
+		if(!closet.can_open(killer) && !closet.opened)
+			continue
+		if(length(closet.get_all_contents_type(/mob/living)))
+			continue
+		var/score = -get_dist(near, closet)
+		if(istype(get_area(closet), /area/station/maintenance))
+			score += 10
+		if(score > best_score)
+			best = closet
+			best_score = score
+	return best
+
+/// An open tile beside a closet to stand on while a body is put in, nearest to `near`, or null.
+/proc/sp_closet_spot(obj/structure/closet/closet, atom/near)
+	var/turf/best
+	for(var/turf/open/spot in range(1, get_turf(closet)))
+		if(spot == get_turf(closet) || spot.is_blocked_turf(exclude_mobs = TRUE))
+			continue
+		if(isnull(best) || get_dist(near, spot) < get_dist(near, best))
+			best = spot
+	return best
+
+/**
+ * Puts a body in a closet the way a player does: the closet opened, the body dragged in, which TG takes four
+ * seconds over and shuts the closet on. Returns TRUE with the body inside. Sleeps.
+ */
+/proc/sp_hide_body_in(datum/ai_controller/sp_crew/controller, mob/living/carbon/human/body, obj/structure/closet/closet)
+	var/mob/living/carbon/human/killer = controller?.pawn
+	if(!istype(killer) || QDELETED(body) || QDELETED(closet) || !closet.Adjacent(killer) || !body.Adjacent(killer))
+		return FALSE
+	sp_free_hands(killer)
+	if(!closet.opened)
+		sp_ai_click(controller, closet)
+	if(QDELETED(killer) || QDELETED(body) || QDELETED(closet))
+		return FALSE
+	if(!closet.opened)
+		log_sp("[killer.real_name] could not open [closet] in [get_area_name(closet)] for [body.real_name]")
+		return FALSE
+	if(killer.pulling == body)
+		killer.stop_pulling()
+	sp_ai_drag_onto(controller, body, closet)
+	if(QDELETED(killer) || QDELETED(body) || QDELETED(closet))
+		return FALSE
+	if(body.loc != closet)
+		log_sp("[killer.real_name] could not get [body.real_name] into [closet] in [get_area_name(closet)]")
+		return FALSE
+	if(closet.opened)
+		sp_ai_click(controller, closet)
+	sp_record("antag.hid_body")
+	log_sp("[killer.real_name] hid [body.real_name]'s body in [closet] in [get_area_name(closet)]")
+	return TRUE
+
 /**
  * The nearest instance of `target_type` on the pawn's z-level that is out in the world (not already in
  * somebody's pockets). Uses TG's steal-item handler, which tracks every registered instance on the
@@ -135,11 +323,24 @@
  * the missing half of the theft funnel measured in docs/02 §8: every target was behind a door. Both are
  * contraband, so an arrest and a search take them back (sp_search.dm).
  */
-/proc/sp_issue_uplink_kit(datum/ai_controller/sp_crew/controller)
+/proc/sp_issue_uplink_kit(datum/ai_controller/sp_crew/controller, kind = SP_SCHEME_STEAL)
 	var/mob/living/carbon/human/pawn = controller?.pawn
 	if(!istype(pawn))
 		return FALSE
 	var/list/drawn = list()
+	// A killer draws a combat knife, which is on the uplink and so contraband that a search takes.
+	if(kind == SP_SCHEME_KILL)
+		if(isnull(sp_killer_knife(pawn)))
+			var/obj/item/knife/combat/knife = new(pawn)
+			if(pawn.equip_to_storage(knife, ITEM_SLOT_BACK, indirect_action = TRUE) || pawn.put_in_hands(knife))
+				drawn += knife
+			else
+				qdel(knife)
+		if(!length(drawn))
+			return FALSE
+		sp_record("antag.uplink", length(drawn))
+		log_sp("[pawn.real_name] drew [sp_item_names(drawn)] from the uplink")
+		return TRUE
 	// One of each, charged or not: a flat doorjack is recharging, not missing.
 	if(isnull(sp_doorjack_owned(pawn)))
 		var/obj/item/card/emag/doorjack/jack = new(pawn)

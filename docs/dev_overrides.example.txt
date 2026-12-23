@@ -60,5 +60,13 @@ SP_DEBUG_BREACH_COUNT 0
 ## on a knife beside it (the body found and called out, medbay's paddles, the detective's reading, the arrest)
 #SP_DEBUG_BODY
 
+## Debug: ninety seconds in, an AI crew member arrives with a kill scheme and a knife from the uplink (the wait
+## for a moment alone, the victim's defence and report, the arrest, and the body in a closet if it comes to that)
+#SP_DEBUG_KILLER
+
+## Debug: two minutes in, two space carp in a corridor (the sighting called in, crew with something to hand
+## standing their ground and the rest running, officers putting them down)
+#SP_DEBUG_CREATURES
+
 # Send a stand-in player to visit the crew two minutes in, and log what they hear, see and click.
 # SP_DEBUG_STAND_IN

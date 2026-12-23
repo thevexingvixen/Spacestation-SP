@@ -4,9 +4,9 @@
 A singleplayer fork of <a href="https://github.com/tgstation/tgstation">/tg/station</a> in which AI crew hold real jobs and actually do them.</p>
 
 <p align="center">
-  <img alt="133 unit tests passing" src="https://img.shields.io/badge/unit_tests-133_passing-2f7d46">
+  <img alt="141 unit tests passing" src="https://img.shields.io/badge/unit_tests-141_passing-2f7d46">
   <img alt="17 AI controllers" src="https://img.shields.io/badge/AI_controllers-17-1c6b86">
-  <img alt="78 behaviour trees" src="https://img.shields.io/badge/behaviour_trees-78-1c6b86">
+  <img alt="80 behaviour trees" src="https://img.shields.io/badge/behaviour_trees-80-1c6b86">
   <img alt="34 dialogue files" src="https://img.shields.io/badge/dialogue_files-34-1c6b86">
   <img alt="Map: MetaStation" src="https://img.shields.io/badge/map-MetaStation-56656a">
   <img alt="BYOND 516.1685 or newer" src="https://img.shields.io/badge/BYOND-516.1685+-56656a">
@@ -26,10 +26,10 @@ behaviours land regularly.
 
 | | |
 |---:|---|
-| **22,353** | lines of SP code, kept in its own module |
-| **133** | unit tests, all passing |
+| **23,275** | lines of SP code, kept in its own module |
+| **141** | unit tests, all passing |
 | **17** | AI controllers, one per kind of job |
-| **78** | behaviour trees |
+| **80** | behaviour trees |
 | **34** | written dialogue files, checked as they load |
 | **5** | small code edits to /tg/station itself |
 
@@ -41,12 +41,13 @@ the round log counts what they managed.
 | Department | What they do | Status |
 |---|---|---|
 | **Engineering**<br><sub>Engineers, atmos techs, the CE</sub> | Bring the engine up and keep the power on. Suit up and patch hull breaches with the RCD. | ![Seen live](https://img.shields.io/badge/seen_live-2f7d46) |
-| **Security**<br><sub>Officers, HoS, warden, detective</sub> | A word, a note on the record, an arrest once there is a pattern. Stun and cuff, pat down, walk them to a cell and file the evidence. The HoS raises the alert, calls briefings and orders arming. The warden lets prisoners out on time and keeps the armoury. The detective goes to a body, reads the fingerprints on it and on whatever was dropped beside it, and names the killer. | ![Seen live](https://img.shields.io/badge/seen_live-2f7d46) |
+| **Security**<br><sub>Officers, HoS, warden, detective</sub> | A word, a note on the record, an arrest once there is a pattern. Stun and cuff, pat down, walk them to a cell and file the evidence. The HoS raises the alert, calls briefings and orders arming. The warden lets prisoners out on time and keeps the armoury. The detective goes to a body, reads the fingerprints on it and on whatever was dropped beside it, and names the killer. Against a creature there are no cuffs: lethal fire if they carry it, the baton as a club if not. | ![Seen live](https://img.shields.io/badge/seen_live-2f7d46) |
 | **Medbay**<br><sub>Doctors, CMO, chemist</sub> | Triage, limb-by-limb treatment, cryo, and surgery on bones and wounds. The chemist brews patches and cryoxadone. Medics restock from lockers, cargo and botany, and come when somebody calls medbay for you. A body found is called out; a doctor comes with the paddles, and what cannot be brought back goes to the morgue. | ![Seen live](https://img.shields.io/badge/seen_live-2f7d46) |
 | **Service**<br><sub>Botanist, cook, bartender, janitor, clown</sub> | Grow and deliver produce and take requests. Cook the recipe tree onto the counter. Mix drinks to order. Mop the station. Honk, and leave peels only where they are funny. | ![Seen live](https://img.shields.io/badge/seen_live-2f7d46) |
 | **Cargo**<br><sub>Quartermaster, technicians</sub> | Order what departments ask for against the budget, run the shuttle, and haul each crate to whoever asked. | ![Seen live](https://img.shields.io/badge/seen_live-2f7d46) |
 | **Assistants**<br><sub>One to three greytiders</sub> | Gear up at tool storage, rummage, try doors, pull harmless pranks. One with a streak smashes a light. | ![Seen live](https://img.shields.io/badge/seen_live-2f7d46) |
-| **Antagonists**<br><sub>A traitor, so far</sub> | A hidden scheme to steal something worth taking, and a traitor's kit to do it with: a doorjack for the doors in the way, an emag for the locker it sits in. The walk is planned for the fewest hacks, every hack can be seen, and a search takes both cards back. The rest of the roster is the current build. | ![Seen live](https://img.shields.io/badge/seen_live-2f7d46) |
+| **Anybody**<br><sub>When something with teeth turns up</sub> | A carp, a spider or worse is called in over the radio by whoever sees it first. Crew with something worth swinging stand their ground, the rest run, and anybody cornered hits back. | ![Seen live](https://img.shields.io/badge/seen_live-2f7d46) |
+| **Antagonists**<br><sub>A traitor, so far</sub> | A hidden scheme and a traitor's kit to carry it out. A thief draws a doorjack and an emag, plans the walk for the fewest hacks, and steals something worth taking. A killer draws a knife, keeps near one crew member until nobody else can see, and hides the body in a closet if it comes to that. The target shouts for security by name, and usually it does not come to that. The rest of the roster is the current build. | ![Seen live](https://img.shields.io/badge/seen_live-2f7d46) |
 | **Everyone else**<br><sub>Science, captain, HoP, detective, chaplain and others</sub> | Wander, chat and do favours. No work of their own yet. | ![Not built](https://img.shields.io/badge/not_built-6b7478) |
 
 ## What you can do
@@ -89,7 +90,7 @@ Local settings go in `config/dev_overrides.txt`, which is gitignored; copy
 
 ## How it is proved
 
-- **Unit tests.** 133 SP tests in a `UNIT_TESTS` build pin the logic, and every bug found in play gets one.
+- **Unit tests.** 141 SP tests in a `UNIT_TESTS` build pin the logic, and every bug found in play gets one.
 - **Live rounds.** Headless rounds with 32 AI crew, with the tally the game prints of what actually happened.
 
 From one 17-minute round with nobody at the keyboard:
@@ -113,7 +114,7 @@ station   crime.vandalism_seen=3 crime.theft_seen=1 sec.confronted=1 sec.recorde
 
 | | |
 |---|---|
-| **One antagonist, one scheme** | A thief who steals, and nothing yet that kills, sabotages or frames. They arrive only when you spawn them (a config key or the admin verb). |
+| **One antagonist, two schemes** | A traitor who steals or kills. No changeling, wizard, blob or xenomorph yet, and nothing that sabotages or frames. They arrive only when you spawn them (a config key or the admin verb). |
 | **Half the station has no work** | Science, command, the detective and others only wander and chat. |
 | **No rhythm to a shift** | No schedules, meal breaks or needs. Hunger is switched off. |
 | **One map** | Cells, the armoury and routes assume MetaStation. |
@@ -150,10 +151,11 @@ files under `strings/spacestation_sp/dialogue`.
 - [`docs/`](docs/) holds the plans: the original analysis, dialogue, and antagonists.
 
 <details>
-<summary><b>The build so far</b> (6 September to 12 October 2026)</summary>
+<summary><b>The build so far</b> (6 September to 11 November 2026)</summary>
 
 | Date | What landed |
 |---|---|
+| 11 Nov | The kill scheme, crew who fight or flee, and security against creatures |
 | 12 Oct | Bodies found and called out, a doctor with the paddles and the morgue, and a detective who names the killer |
 | 5 Oct | The traitor's kit: a thief who hacks their way to the target and steals it |
 | 26 Sep | Favours, dialogue tied to work, the warden, searches and evidence |

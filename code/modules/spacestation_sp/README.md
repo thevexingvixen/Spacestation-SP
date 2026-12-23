@@ -35,6 +35,8 @@ Singleplayer additions to /tg/station. Everything SP-specific lives in this fold
 - `ai/sp_antagonist_behaviors.dm` — the antagonist controller and the leaves that pursue a scheme.
 - `sp_body.dm` — bodies: who notices one, the paddles, the morgue, and the detective's reading of a scene.
 - `ai/sp_body_behaviors.dm` — medbay's and the detective's side of a body: the controllers' hooks and the leaves.
+- `sp_combat.dm` — combat shared by everybody: what a hostile creature is, who stands their ground, and with what.
+- `ai/sp_combat_behaviors.dm` — the fight subtree and its leaves, used by the crew's defence and by schemes.
 - `sp_greytide.dm` — the assistants' haunts and tastes, the prank menu, the tool-storage trips, and the
   malicious streak that smashes a light.
 - `ai/sp_greytide_behaviors.dm` — the greytide's gear-up, mischief, rummage and door-trying leaves.
@@ -348,6 +350,10 @@ a cell until this was fixed.
 person's record says they are wanted. A report naming an officer who is arresting the reporter is dropped,
 and somebody shouting for help while being taken in does not summon the department. A genuine attack on an
 officer still gets answered, which is what `sp_arrest_is_not_an_attack` pins.
+
+The same goes between officers. Three of them closing on one schemer hit each other with a baton and a disabler
+shot, each took the other for an attacker, and the detective stunned, cuffed, wrote up and jailed a security
+officer. A blow from another AI officer is now nobody to go for (`/datum/ai_controller/sp_crew/security/on_attacked()`).
 
 ## Incident reporting chain
 1. A crew member is attacked → `on_attacked` sets `BB_SP_ATTACKER`.
@@ -1147,6 +1153,9 @@ branch is held by the prisoner rather than by the incident key. The escort was s
 2026-09-21 (see Known limitations); an escort that gives up now says why in the log, at the cell and before
 it, because one that stops with "Situation handled" and nothing else took a whole round to read.
 
+A cell another officer is already walking somebody to is not free either (`sp_cell_claimed()`): the timer only
+starts at the door, and two escorts a few seconds apart once put two prisoners in Cell 1.
+
 ## Searches and confiscation (`sp_search.dm`, `ai/sp_search_behaviors.dm`)
 An arrest used to leave the thief with the loot: the officer cuffed them, walked them to a cell, and whatever
 they had taken sat in their bag for the sentence and walked out with them. Now they are searched, and a thief is
@@ -1205,6 +1214,53 @@ open.
 **Evidence** handed to them is filed through the same subtree the officers run. The warden is one of the
 essential jobs now, so an auto-populated station always has one.
 
+## Combat: creatures, and standing your ground (`sp_combat.dm`, `ai/sp_combat_behaviors.dm`)
+The crew's defence and security's response were written for people: an armed crew member is kept at a
+distance, an attacker is reported and run from, and an officer stuns, cuffs and walks them to a cell. A station
+also gets carp, spiders, xenomorphs and whatever a blob sends, and none of that can be cuffed. Since
+2026-11-11 the same behaviours cover both, and the fighting is one subtree everybody shares.
+
+- **What counts as a threat.** `sp_hostile_creature()`: anything alive that is not human, not of the asker's
+  faction (so not a pet or a bot), and either a xenomorph or something that can hurt
+  (`melee_damage_upper` of at least `SP_CREATURE_MIN_DAMAGE`) whose own AI is going for a person at this
+  moment (`BB_CURRENT_TARGET`). That is TG's answer rather than a list of types: a carp that has picked
+  somebody is a threat, the head of security's spider asleep by the desk is not, and a creature this module
+  has never heard of is covered the day it has an AI. The damage test is there because a mouse keeps the person
+  it is running *from* under the same key: the first live round had a mouse called in over the radio and the
+  head of security setting an energy gun to lethal for it.
+- **Seen.** The look round every crew member makes each second (`sp_scan_threats`, now in security's trees
+  too) calls `on_creature_seen()`. Crew treat the creature as they would an attacker (`BB_SP_ATTACKER`), which
+  runs the defence tree: the sighting is called in over the radio, once per creature per thirty seconds however
+  many see it (`GLOB.sp_creature_reports`), as an ordinary incident with the creature as the attacker, so the
+  head of security's alert ladder counts it, once per creature whoever calls it in
+  (`GLOB.sp_creatures_counted`). Security set it as their incident target and go for it.
+- **Fight or flight** (`sp_crew_defense.bt.json`). After the report: stand and face it
+  (`stands_and_fights()`: a creature, good health, a job that fights, and something carried with at least
+  `SP_FIGHT_MIN_FORCE`: a toolbox, a hatchet, a kitchen knife), else run, else, with nowhere left to run, hit
+  back with whatever is to hand or nothing (`fights_when_cornered()`, against anybody but security and
+  command: being arrested is not being attacked). Medics and the clown always run. A person who attacks a
+  crew member is still reported and run from, which is what brings security.
+- **The fight** is `sp_crew_fight.bt.json`: the hardest-hitting thing carried into the hand
+  (`sp_equip_best_weapon`), `move_to_target`, `sp_attack_target`, one swing per pass. Those are the leaves
+  security's response always had; the subtree takes who to fight as a binding, so the defence tree points it at
+  the attacker and an antagonist's scheme points it at its target.
+- **Security against a creature** (`sp_security_respond.bt.json`, unchanged in shape). `sp_target_incapacitated`
+  is never true of a creature, so nobody reaches for cuffs; `sp_set_fire_mode` goes lethal against one with no
+  order; `sp_shoot_target` will not fire a disabler at one, because stamina damage only holds it still, and the
+  response falls through to the baton, which `sp_attack_target` swings as a club (right click: an ordinary
+  swing of an active baton stuns and does no damage). A creature put down closes the incident
+  (`sec.creature_down`).
+- **Violence goes on the record.** Somebody stunned and cuffed for attacking people had nothing on their
+  record, so there was no sentence and they were cuffed, told "situation handled" and let go.
+  `sp_file_assault()` writes them up as they are taken in (`SP_CRIME_ASSAULT`, once per five minutes).
+
+`SP_DEBUG_CREATURES` puts two space carp in sight of somebody in a corridor two minutes in. Live on 2026-11-11
+(`sp_carp2`): two carp in the Bar Lounge were seen within a second, called in, the head of security's energy gun
+set to lethal, and both put down by the detective and two officers inside two minutes, with four crew bitten on
+the way. The round before it found two things: a mouse called in as a hostile creature (above), and carp that
+sat in a corridor nobody walked down, which was the lever's fault and not TG's: an AI standing on station
+territory runs whether a player is near or not (`get_active_ai_status()`).
+
 ## Antagonists (`sp_antagonist.dm`, `ai/sp_antagonist_behaviors.dm`)
 An antagonist is an ordinary AI crew member carrying a **scheme** (`/datum/sp_scheme` on the blackboard
 at `BB_SP_SCHEME`): a goal at odds with the station, and the score-keeping for it. The behaviour tree is
@@ -1244,6 +1300,44 @@ the round-end report prints a blank key for a keyless mob.
   `sp_can_be_lifted()` counts a locked locker as liftable when there is an emag in the bag. Both hacks are
   witnessed as vandalism, the way a smashed light is, and both cards are contraband, so a search takes them
   back. Tallied as `antag.uplink`, `antag.door_jacked` and `antag.lock_broken`.
+- `/datum/sp_scheme/kill` — the traitor's second cut (2026-11-11): one crew member, and the body out of
+  sight afterwards. `sp_make_killer()` draws a combat knife from the uplink (contraband, and a weapon a search
+  takes) and picks somebody (`sp_pick_kill_target()`: AI crew who are not security, command, another schemer or a
+  player, preferring one the schemer can walk to with their own card). The tree is `sp_crew_scheme_kill.bt.json`,
+  three branches in order:
+  - *the body*, once there is one lying somewhere: walk to it, pick a closet that opens and has nobody in it
+    (`sp_find_hiding_closet()`, a maintenance one for choice, never one already tried), take hold, haul it there
+    with the escort's straight-step movement, and put it in the way a player does: closet opened, body dragged
+    onto it, which TG takes four seconds over and shuts the closet on (`sp_hide_body_in()`). Three closets
+    tried, or none in reach, and the body is left where it lies.
+  - *an attempt under way* (`BB_SP_STRIKE_SINCE`): the shared fight subtree, pointed at the target. Nothing in
+    the scheme swings anything; it is `sp_equip_best_weapon`, `move_to_target` and `sp_attack_target`, as for
+    anybody facing a carp. It carries on for `SP_STRIKE_TIME`, then is broken off and the schemer lies low
+    for `SP_KILL_RETRY`.
+  - *keeping near the target*: walk to within two tiles and ask `sp_await_opening` whether this is the moment,
+    which it is only when nobody else awake can see either of them (`sp_alone_together()`, players included).
+    A target who never offers one is given up on after `SP_KILL_PATIENCE` and another picked.
+  The station's answer is everything already built. The target is an ordinary crew member with the ordinary
+  defence: the first blow is reported over the radio by name, they run, and cornered they hit back (which the
+  schemer does not flee from: `on_attacked()` ignores their own target). Officers who hear it stun and cuff the
+  schemer, who is written up for assault as they are taken in, searched, and loses the knife. A body in a closet
+  is found by whoever opens that closet, which crew who rummage do; it then gets the callout, the paddles and
+  the detective like any other, and the detective reads the schemer's prints off the body they dragged.
+  `SP_DEBUG_KILLER` spawns one ninety seconds in; the admin verb is **SP: Spawn Antagonist (Killer)**.
+  Four live rounds on 2026-11-11, and in none of them did the target die. In the first the schemer waited
+  three and a half minutes for a moment alone in the Command Hallway, was reported by name, stunned a minute
+  and a half later, searched, lost the knife, was written up for assault and jailed; it also showed that a
+  schemer who starts three tiles behind a walking target never closes the gap (the opening now wants them
+  side by side) and that a parallel node never fails on a repeated secondary child, so the attempt's clock is
+  enforced by the branch's own observer abort instead. In the second the target was the clown, who roams the
+  whole station and was never alone, and in the third a paramedic who never left medbay: the schemer gave both
+  up for somebody else, late, because patience was checked only when a walk finished and a walk can sit on the
+  pathfinder for minutes (it is a leaf of its own now, `sp_scheme_patience`, ticked beside the walk). For the
+  fourth the lever cast the scheme as the arrest lever casts an arrest, with somebody alone in Port Maintenance
+  and the schemer put down three tiles off: first blow within a second, the target's name for them on the
+  radio twice as they ran, 59 brute by the time the attempt was broken off on the clock in the Central Primary
+  Hallway, a paramedic who put them in cryo and had them out at 0 two minutes later, and the head of security
+  taking the knife and walking the schemer to a cell. The body in a closet is unit-tested, not yet seen.
 
 Bridging to TG's own antagonist system — so the round counts them, shares codewords and prints a
 round-end line — is possible with a silent, uplink-less traitor datum, but it is **off by default**
@@ -1530,6 +1624,24 @@ bitten this module has lived in ordinary deterministic logic, so that is what th
 - `sp_detective_names_the_killer` — a body with only its own prints says nothing; the killer's prints on the
   clothes and on the knife name them, to security as an attacker, on the arrest list and on the record.
 - `sp_body_counts_as_violence` — a body found is one count of violence for the head of security's alert ladder.
+- `sp_creature_is_a_threat` — a carp going for a person is a threat; one going for nobody, a pet, or a dead one is not.
+- `sp_creature_is_called_in` — a creature in sight is treated as an attacker and called in once, however many see it;
+  an officer who hears the report or sees the creature goes for it.
+- `sp_crew_fight_or_flee` — with a hatchet in the bag a crew member stands their ground against a creature and a medic
+  does not; nobody does against a person; cornered, anybody hits back, but not at an officer; and the fight is the
+  shared leaves (the hatchet comes out, the carp is hit).
+- `sp_security_faces_a_creature` — no cuffs for a creature knocked down, a disabler is not fired at one, an energy gun
+  goes lethal with no order, and the baton is swung as a club and does damage.
+- `sp_violence_goes_on_the_record` — somebody cuffed for violence is written up as they are taken in, once, so there
+  is a sentence to serve.
+- `sp_kill_scheme` — the target is crew (not security, command, the dead or the schemer), the knife from the uplink is
+  something a search takes, and the scheme is done only once the body has been dealt with.
+- `sp_schemer_waits_for_an_opening` — not the moment with a witness in sight, the moment without; what follows is the
+  shared fight leaves, which the target reports by name; the schemer does not flee their own target; an attempt
+  that drags on is broken off and not begun again straight away.
+- `sp_schemer_hides_the_body` — a closet that opens is picked over a nearer locked locker, the body goes in and the
+  closet shuts, the scheme is done, and when the closet is opened the body still carries the prints of whoever
+  dragged it.
 - `sp_security_confronts_suspect` — a report naming a suspect and no attacker sends an officer to have a
   word; one naming an attacker still sets the baton target.
 - `sp_crime_record_escalates` — crimes accumulate on the record, somebody with no record is left alone, and
@@ -1768,6 +1880,17 @@ the game server logs nothing at all.
   open, so it is access`. Not the catalogue, not the lift rule, not the path budget, all of which were
   theorised and all of which were wrong. TG's steal list is a challenge built for a player traitor with an
   emag; a crew member who can open only what their own ID opens will correctly find nothing on it.
+- A kill scheme usually fails, and that is the defence working rather than the scheme broken: the target runs
+  at the first blow and says who over the radio, medbay mends them, and security has the schemer inside two
+  minutes. Nothing in the scheme stops a target running (a player traitor would stun first), the kit has no
+  doorjack, so a target inside a department is waited for and then given up, and a schemer in gloves leaves
+  no prints on the body for the detective. An assault is two minutes in a cell, the same as a smashed light,
+  and the schemer comes out and carries on with their fists.
+- Crew stand their ground against a creature only with something of force 10 or more already on them, which
+  most of the station never carries; nobody picks a weapon up off a rack, and crew do not use guns. A creature
+  is known for hostile by its own AI's target, so a creature driven by a player, or one with no AI, is a threat
+  only if it is a xenomorph. A blob is a structure and is not faced at all yet; nothing repairs what a creature
+  breaks; nobody evacuates.
 - A body too damaged for the paddles (180 brute or burn), or dead past the organs' decay, goes to the morgue:
   nobody repairs a corpse (cryo and surgery on the dead are TG's answer, and not written). A revived patient
   who needs cryo is still walked there with a plain pull, which breaks at corners (the fourth live victim was

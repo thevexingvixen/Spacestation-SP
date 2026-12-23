@@ -241,7 +241,7 @@
  * attack cooldown (next_move) that a patch or a hit leaves behind. Only safe from an async behaviour,
  * because it sleeps.
  */
-/proc/sp_ai_click(datum/ai_controller/controller, atom/target, list/modifiers)
+/proc/sp_ai_click(datum/ai_controller/controller, atom/target, list/modifiers, combat_mode = FALSE)
 	var/mob/living/pawn = controller.pawn
 	if(QDELETED(pawn) || QDELETED(target))
 		return FALSE
@@ -250,7 +250,7 @@
 		sleep(wait)
 	if(QDELETED(pawn) || QDELETED(target))
 		return FALSE
-	return controller.ai_interact(target, combat_mode = FALSE, modifiers = modifiers)
+	return controller.ai_interact(target, combat_mode = combat_mode, modifiers = modifiers)
 
 /**
  * One drag-and-drop, the way a player drags a patient onto a cryo tube or an operating table.
@@ -558,7 +558,15 @@
 	var/mob/living/pawn = controller.pawn
 	var/mob/living/current = controller.blackboard[threat_key]
 	var/mob/living/found
-	for(var/mob/living/carbon/human/candidate in oview(scan_range, pawn))
+	var/datum/ai_controller/sp_crew/crew_controller = controller
+	for(var/mob/living/anything in oview(scan_range, pawn))
+		// A creature going for people is not kept at arm's length like an armed crew member: it is called in, and
+		// faced or run from, by whichever tree this crew member has (on_creature_seen(), sp_combat.dm).
+		if(!ishuman(anything))
+			if(pawn.stat == STABLE && istype(crew_controller) && sp_hostile_creature(anything, pawn) && can_see(pawn, anything, scan_range))
+				crew_controller.on_creature_seen(anything)
+			continue
+		var/mob/living/carbon/human/candidate = anything
 		// The dead lying about get noticed by the same look round: called out once, and seen to by whoever it falls to.
 		if(candidate.stat == DEAD)
 			if(pawn.stat == STABLE && sp_is_body(candidate) && can_see(pawn, candidate, scan_range))
@@ -601,6 +609,18 @@
 		"Security! [who] just attacked me in [where]!",
 		"[who] is assaulting me, I'm in [where]! Help!",
 	)
+	// A creature is called in as a sighting, by whoever sees it first: one report per creature, not one per witness.
+	if(sp_is_creature(attacker))
+		if(sp_creature_called_in(attacker))
+			return AI_BEHAVIOR_DELAY | AI_BEHAVIOR_SUCCEEDED
+		GLOB.sp_creature_reports[REF(attacker)] = world.time
+		who = "\a [attacker]"
+		message = pick(
+			"Security! There's [who] in [where]!",
+			"There's [who] loose in [where], and it's going for people!",
+			"Everybody out of [where]! There's [who] in here!",
+		)
+		sp_record("crew.creature_reported")
 	controller.override_blackboard_key(BB_SP_LAST_INCIDENT, list(
 		SP_INCIDENT_ATTACKER = QDELETED(attacker) ? null : WEAKREF(attacker),
 		SP_INCIDENT_VICTIM = WEAKREF(pawn),
@@ -675,7 +695,12 @@
 	if(world.time < pawn.next_move)
 		return AI_BEHAVIOR_INSTANT // still winding up
 	pawn.face_atom(target)
-	INVOKE_ASYNC(controller, TYPE_PROC_REF(/datum/ai_controller, ai_interact), target, TRUE)
+	// A stun baton swung the ordinary way stuns and does no damage, which holds a carp still for ever and never
+	// puts it down. Against a creature it is swung as a club, which is the right click (harmbatonning).
+	var/list/modifiers
+	if(sp_is_creature(target) && istype(pawn.get_active_held_item(), /obj/item/melee/baton))
+		modifiers = list(RIGHT_CLICK = "1")
+	INVOKE_ASYNC(controller, TYPE_PROC_REF(/datum/ai_controller, ai_interact), target, TRUE, modifiers)
 	return AI_BEHAVIOR_DELAY | AI_BEHAVIOR_SUCCEEDED
 
 /// Have a word with somebody a crime was reported against. Ranks below the response to actual violence.
@@ -896,6 +921,9 @@ GLOBAL_LIST_INIT(sp_confrontation_lines, list(
 	var/mob/living/target = controller.blackboard[key]
 	if(QDELETED(target) || !isliving(target))
 		return FALSE
+	// Down, for a creature, is not a reason to reach for the cuffs: it is put down or it gets up again.
+	if(sp_is_creature(target))
+		return FALSE
 	if(target.stat != STABLE)
 		return TRUE
 	if(HAS_TRAIT(target, TRAIT_RESTRAINED))
@@ -1094,6 +1122,11 @@ GLOBAL_LIST_INIT(sp_confrontation_lines, list(
 	// succeeding, and the selector never fell through to anything else. Failing here hands the problem on.
 	if(!istype(held) || !held.can_shoot())
 		return AI_BEHAVIOR_INSTANT | AI_BEHAVIOR_FAILED
+	// A disabler stuns a creature and never puts it down, and nobody cuffs a carp: with nothing lethal to fire,
+	// fail here so the response falls through to the baton, swung as a club (sp_attack_target).
+	var/obj/item/gun/energy/energy_gun = held
+	if(sp_is_creature(target) && istype(energy_gun) && !sp_casing_is_lethal(energy_gun.ammo_type[energy_gun.select]))
+		return AI_BEHAVIOR_INSTANT | AI_BEHAVIOR_FAILED
 	if(get_dist(pawn, target) > max_range || !can_see(pawn, target, max_range))
 		return AI_BEHAVIOR_INSTANT | AI_BEHAVIOR_FAILED
 	// Never fire through somebody else. TG's basic ranged attack guards this and I left it out as apparatus
@@ -1140,6 +1173,9 @@ GLOBAL_LIST_INIT(sp_confrontation_lines, list(
 	// smashed light tube was being answered with lethal fire at red alert.
 	var/mob/living/petty = controller.blackboard[BB_SP_ARREST_NONLETHAL]
 	var/wanted = !isnull(controller.blackboard[BB_SP_USE_LETHALS]) && (isnull(petty) || petty != controller.blackboard[BB_SP_INCIDENT_TARGET])
+	// A creature is never stunned and cuffed: lethal against one needs no order.
+	if(sp_is_creature(controller.blackboard[BB_SP_INCIDENT_TARGET]))
+		wanted = TRUE
 	if(sp_casing_is_lethal(gun.ammo_type[gun.select]) == wanted)
 		return AI_BEHAVIOR_INSTANT | AI_BEHAVIOR_SUCCEEDED
 	for(var/i in 1 to length(gun.ammo_type))
@@ -1181,6 +1217,19 @@ GLOBAL_LIST_INIT(sp_confrontation_lines, list(
 /datum/bt_node/ai_behavior/sp_find_cell/perform(seconds_per_tick, datum/ai_controller/controller)
 	var/mob/living/carbon/human/pawn = controller.pawn
 	var/mob/living/prisoner = controller.blackboard[BB_SP_PRISONER] || controller.blackboard[BB_SP_INCIDENT_TARGET]
+	// A creature put down is not a prisoner: note it and let the incident close.
+	if(ishuman(pawn) && sp_is_creature(prisoner))
+		// Once per creature: three officers going for two carp logged six of these between them.
+		if(prisoner.stat == DEAD && !GLOB.sp_creatures_down[REF(prisoner)])
+			GLOB.sp_creatures_down[REF(prisoner)] = TRUE
+			sp_record("sec.creature_down")
+			log_sp("[pawn.real_name] saw \a [prisoner] put down in [get_area_name(prisoner)]")
+		sp_abandon_escort(controller)
+		return AI_BEHAVIOR_DELAY | AI_BEHAVIOR_FAILED
+	// Somebody stunned and cuffed for violence, rather than brought up the ladder for petty crime, is written up
+	// for it here, or there is nothing on their record to serve and they are cuffed and let go (sp_file_assault()).
+	if(ishuman(pawn) && ishuman(prisoner) && prisoner.stat != DEAD && HAS_TRAIT(prisoner, TRAIT_RESTRAINED) && prisoner != controller.blackboard[BB_SP_ARREST_NONLETHAL])
+		sp_file_assault(prisoner, pawn)
 	if(!ishuman(pawn) || QDELETED(prisoner) || prisoner.stat == DEAD || sp_sentence_time(prisoner) <= 0)
 		if(ishuman(pawn) && !QDELETED(prisoner))
 			log_sp("[pawn.real_name] is not walking [prisoner.real_name] to a cell: [prisoner.stat == DEAD ? "they are dead" : "nothing on their record to serve"]")

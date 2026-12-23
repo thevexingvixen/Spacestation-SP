@@ -100,6 +100,7 @@ GLOBAL_LIST_INIT(sp_crime_record_names, list(
 	SP_CRIME_VANDALISM = "Vandalism",
 	SP_CRIME_TRESPASS = "Trespass",
 	SP_CRIME_MURDER = "Murder",
+	SP_CRIME_ASSAULT = "Assault",
 ))
 
 /**
@@ -176,12 +177,26 @@ GLOBAL_LIST_EMPTY(sp_filed_incidents)
 			return SP_SENTENCE_MAX
 	return min(crimes * SP_SENTENCE_PER_CRIME, SP_SENTENCE_MAX)
 
+/**
+ * Whether another officer is already walking somebody to this cell. A timer only starts at the door, so two
+ * escorts setting off within the same minute both saw every cell free: a head of security and a detective put two
+ * prisoners in Cell 1 three seconds apart, and the warden let one out on the other's clock.
+ */
+/proc/sp_cell_claimed(obj/machinery/status_display/door_timer/cell, mob/living/officer)
+	for(var/mob/living/carbon/human/other as anything in SSspacestation_sp?.ai_crew)
+		if(other == officer)
+			continue
+		var/datum/ai_controller/sp_crew/security/their_ai = other.ai_controller
+		if(istype(their_ai) && their_ai.blackboard[BB_SP_CELL] == cell && their_ai.blackboard_key_exists(BB_SP_PRISONER))
+			return TRUE
+	return FALSE
+
 /// The nearest cell nobody is already serving time in. A timer that is running has an occupant behind it.
 /proc/sp_free_cell(mob/living/officer)
 	var/obj/machinery/status_display/door_timer/best
 	var/best_dist = INFINITY
 	for(var/obj/machinery/status_display/door_timer/cell as anything in SSmachines.get_machines_by_type_and_subtypes(/obj/machinery/status_display/door_timer))
-		if(cell.timing || (cell.machine_stat & (NOPOWER|BROKEN)))
+		if(cell.timing || (cell.machine_stat & (NOPOWER|BROKEN)) || sp_cell_claimed(cell, officer))
 			continue
 		var/turf/there = get_turf(cell)
 		if(isnull(there) || !is_station_level(there.z))

@@ -344,6 +344,49 @@ controller marked as walking forever (a coroner called to a body wandered the st
 two officers answering one report fought over the prisoner. 133 SP unit tests. Next: step 3, the traitor's
 kill scheme, which is what all of this was built to answer.
 
+### 2026-11-11 — The kill scheme, and combat for everybody
+
+Step 3 of `docs/03-antagonists-plan.md` §8, built the way the producer asked: by reusing and widening the
+combat the crew already had, since security and the ordinary crew alike have to face blobs, xenomorphs,
+changelings, traitors, wizards and carp.
+
+- **One fight, shared.** `sp_crew_fight.bt.json` is the leaves security's response always had (something in
+  hand, close the distance, swing), with who to fight as a parameter. The crew's defence points it at an
+  attacker; a scheme points it at its target.
+- **Creatures.** A hostile creature is one whose own AI is going for a person and that can hurt. Whoever sees
+  it calls it in, once. Crew carrying something worth swinging stand their ground, the rest run, and anybody
+  cornered hits back, except at an officer. Security go for it with no cuffs: lethal fire if they carry it,
+  the baton as a club if not. `SP_DEBUG_CREATURES` puts two carp in a corridor; live, both were put down
+  inside two minutes.
+- **The kill scheme.** A knife from the uplink, one crew member kept beside until nobody else can see, the
+  shared fight, and the body into a closet. The target has the ordinary defence, so they run and say who over
+  the radio. `SP_DEBUG_KILLER` spawns one. Four live rounds: no target died; in the fourth the target took 59
+  brute, was mended in cryo, and the schemer lost the knife and went to a cell.
+- **Faults the rounds found, fixed and tested:** a mouse called in as a monster (it keeps who it is running
+  from where a carp keeps its prey); somebody cuffed for violence had no record and so no sentence, and was let
+  go; officers in a scrum hit each other and one was arrested and jailed by the detective; two escorts chose
+  the same cell; and a patience clock that only ran when a walk finished.
+
+141 SP unit tests. The producer's direction for what follows (§11 of the plan): more antagonists and their
+behaviours next, with science and the missing career loops added to the roadmap; the performance session, the
+playthrough after it, and depth of life keep their order.
+
+### 2026-10-13 — Producer Q&A: the next big steps
+
+Where the simulation is thin, as put to the producer: no rhythm to a shift (no needs, breaks or clock); half
+the station idle (science, command, silicons, miners, chaplain, curator, lawyer); nothing carrying over
+between rounds; a station that does not react as a whole to a death; one actor of drama; a player side
+tested only by the stand-in and legible only through a developer's tally; and a ceiling at 32 crew. Decided
+(`docs/03-antagonists-plan.md` §10):
+
+- **Order:** the kill scheme, then a performance session, then depth of life, then the changeling.
+- **True simulation means depth of life first:** hunger, meals and breaks are the first layer; a shift
+  clock and off duty, relationships and memory, and fear and morale follow.
+- **Population:** 25 to 35 crew at the start, growing and shrinking through the round with late arrivals
+  (late antagonists among them) and deaths; the station AI and cyborgs count; build for fifty.
+- **Legibility, all four channels, before any model layer:** command announcements, readable records,
+  a station newsfeed, and crew who tell you. The Python sidecar waits.
+
 ### Next steps (recommended 2026-09-24)
 
 1. ~~**Players before small talk.**~~ Done 2026-09-24.
@@ -359,9 +402,13 @@ kill scheme, which is what all of this was built to answer.
    move it back, so a later test that assumes the test room can fail only in the full run (it caught the fetch
    test once); and the module README has grown past sixteen hundred lines and wants splitting by department.
 
-8. **Antagonists**, per `docs/03-antagonists-plan.md` §8: ~~step 1, the traitor's kit~~ (done 2026-10-05);
-   ~~step 2, the station's side for bodies~~ (done 2026-10-12); then the kill scheme, changeling, wizard, and
-   antagonists arriving without a debug key.
+8. **Antagonists and the simulation**, per `docs/03-antagonists-plan.md` §8, §10 and §11: ~~step 1, the
+   traitor's kit~~ (done 2026-10-05); ~~step 2, the station's side for bodies~~ (done 2026-10-12); ~~step 3, the
+   kill scheme, with combat shared by the whole crew~~ (done 2026-11-11); then more antagonists and their
+   behaviours (creatures, the changeling, the wizard), science and the career loops still missing, a
+   performance session for a station of fifty with the producer's playthrough after it, depth of life starting
+   with hunger, meals and breaks, and antagonists arriving without a debug key. Legibility (announcements,
+   records, a newsfeed, crew who tell you) alongside.
 
 Later: the Python sidecar, layering generated lines over the static ones the dialogue engine falls back to;
 miners and wider chemistry; antagonists who sabotage, frame and escape.

@@ -1,7 +1,7 @@
 {
 	"dm_type": "/datum/bt_node/subtree/sp_crew_scheme",
 	"type": "decorator",
-	"decorator": "/datum/bt_node/decorator/sp_has_active_scheme",
+	"decorator": "/datum/bt_node/decorator/sp_has_active_scheme/steal",
 	"child": {
 		"type": "decorator",
 		"decorator": "/datum/bt_node/decorator/cooldown",

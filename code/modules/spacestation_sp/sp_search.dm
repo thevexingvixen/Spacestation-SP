@@ -20,7 +20,7 @@
 		return TRUE
 	if(thing.is_contraband())
 		return TRUE
-	if((istype(thing, /obj/item/gun) || istype(thing, /obj/item/melee/baton)) && istype(who) && !sp_is_authority(who))
+	if((istype(thing, /obj/item/gun) || istype(thing, /obj/item/melee/baton) || istype(thing, /obj/item/knife/combat)) && istype(who) && !sp_is_authority(who))
 		return TRUE
 	return sp_is_somebody_elses(thing, who)
 

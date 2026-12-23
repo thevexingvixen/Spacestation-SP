@@ -196,13 +196,47 @@ The traitor is the one most rounds would have, and the most natural for the play
    what was dropped beside them and hands security a name. Proved live with `SP_DEBUG_BODY`: a murder in a
    corridor, the body called out within a second, the victim revived 96 seconds after death in one round, the
    killer named from the prints on the jumpsuit and arrested. Sightings of monsters are step 5's.
-3. **Traitor, second cut:** the kill scheme, alone-ness, hiding a body. One session.
-4. **Changeling.** One or two sessions.
-5. **Wizard,** with the station's side, second part: the monster response, repairs to walls and windows, and
-   evacuation. Two sessions.
-6. **Dynamic feeding AI candidates,** so antagonists arrive without debug levers. One session.
-7. Then tier 2, tier 3 and tier 4, one antagonist per session or two, each taken in the order the station's
-   side can answer it.
+3. ~~**Traitor, second cut:** the kill scheme, alone-ness, hiding a body. One session.~~ Done 2026-11-11, and
+   with it the combat the whole crew shares (§11): the scheme keeps beside one crew member until nobody else can
+   see, and what follows is the fight subtree anybody facing a carp uses; afterwards the body goes in a closet.
+   The same session taught the crew and security to face creatures: seen, called in, faced or run from, and put
+   down without cuffs. Live: two carp in the bar dealt with in two minutes; a schemer who struck in maintenance,
+   was named on the radio by a target who ran, lost the knife and went to a cell. No target died in four rounds,
+   so the body in a closet is unit-tested only.
+4. **More antagonists and their behaviours** (the producer's next step, 2026-11-11, §11). The combat side now
+   answers a creature as well as a person, so the order is by what the station can already face:
+   - **Creatures that need no scheme:** carp in numbers (TG's migration event), giant spiders, xenomorphs, a
+     blob's minions. They have TG's own AI or get one; SP's part is that they arrive, that the crew see, call
+     in, face or run from them (built), and what is still missing: walls, windows and resin repaired, the
+     blob itself as something to cut back, and evacuation when the station is being lost.
+   - **Changeling:** a crew member who kills alone as the traitor now does, absorbs, and wears the face.
+   - **Wizard:** spells are TG's; the station's side is the monster response above and somebody to call the
+     shuttle.
+   One antagonist a session or two.
+5. **Science, and the career loops still missing** (the producer's note, 2026-11-11). Half the station has no
+   work: research (the R&D console, experiments, xenobiology, robotics), the miners, command (the captain and
+   the head of personnel running the station: access, the shuttle, a dead engineer's job reassigned), the
+   chaplain, the curator, the lawyer, and the paramedic as distinct from a doctor. One department a session,
+   science first.
+6. **A performance session** (settled 2026-10-13, §10): the station is to grow and shrink through a round,
+   with silicons and late arrivals, and the pathfinder already takes up to a minute per request at 32 crew.
+   Measure the master controller under load, fix the top costs (pathfinder budget, the per-second scans,
+   the body and threat loops), and set a target the later features are built against. One session. The
+   producer's ten-minute playthrough with a real client follows it.
+7. **Depth of life, first layer: hunger, meals and breaks** (settled 2026-10-13). Hunger switched back on,
+   crew who eat at the kitchen and drink at the bar on breaks, the cook and bartender with real customers.
+   The first of the layers that give the station a day; the others (a shift clock and off duty, relationships
+   and memory, fear and morale) follow in the order the producer picks. One or two sessions.
+8. **Dynamic feeding AI candidates,** so antagonists arrive without debug levers, late ones included. One
+   session.
+9. Then tier 2 and tier 3, one antagonist per session or two, each taken in the order the station's side can
+   answer it.
+
+Steps 5 to 7 are in the order they were named, not a settled one: the producer puts antagonists next and has
+not said which of science, performance and depth of life follows.
+
+Alongside: **legibility** (§10), the channels that carry the simulation to the player, built a channel at a
+time as the events they report come to exist.
 
 ## 9. Settled on 2026-09-27
 
@@ -213,3 +247,35 @@ The traitor is the one most rounds would have, and the most natural for the play
    station's response that the player's own antagonist play then also gets.
 3. **One antagonist a round by default**, chosen through dynamic from the AI crew (§7), with a config key to
    turn it up or off.
+
+## 10. Settled on 2026-10-13 (producer Q&A on the next big steps)
+
+1. **The order is kill scheme, performance, depth of life, changeling** (§8 steps 3 to 6). The goal the
+   producer named is depth of life; the kill scheme comes first because the body work was built for it and it
+   is short; performance comes before anything that adds crew or per-second work.
+2. **Depth of life starts with hunger, meals and breaks.** The layers after it, in no fixed order yet: a shift
+   clock and off duty (dorms, sleep, late crew), relationships and memory (friendships and grudges grown from
+   events, gossip that spreads them), and fear and morale (the station's mood as a state).
+3. **Population.** A station starts at 25 to 35 crew and grows or shrinks through the round: late arrivals on
+   the shuttle, including late antagonists, and deaths. Antagonist quantity varies the same way; a late
+   antagonist may be what a quiet round needs. The station AI and cyborgs count as crew and get AI of their
+   own in time. Fifty is the load to build for, not the opening roster.
+4. **Legibility, all four channels:** command announcements over the intercom (alerts, deaths, arrests, the
+   shuttle); readable security and medical records at the consoles, with a detective's casefile per body; a
+   station newsfeed on TG's newscasters, written by crew about real events; and crew who tell the player what
+   happened, through the rumour dialogue extended to every event and who was in it. These come before any
+   model-driven layer.
+5. **The Python sidecar waits.** No generated dialogue and no director agent until the static simulation is
+   rich enough to be worth layering over. The real-client check is still wanted before more player-side work.
+
+## 11. Settled on 2026-11-11
+
+1. **Combat is reused and enhanced, not rewritten.** The kill scheme's attack is the behaviours security and the
+   crew already had, and those behaviours are widened rather than a second set written beside them: one fight
+   subtree (`sp_crew_fight`) shared by the crew's defence, by security and by the antagonists' schemes. The
+   reason given: security, and the average inhabitant of the station too, has to face blobs, xenomorphs,
+   changelings, traitors, wizards and carp.
+2. **The next step is more antagonists and their behaviours** (§8 step 4), ahead of the performance session
+   and depth of life, which keep their place relative to each other.
+3. **Science and a few career loops are missing** and join the roadmap (§8 step 5).
+4. **The producer's playthrough** with a real client comes after the performance session.

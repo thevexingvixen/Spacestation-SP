@@ -47,6 +47,12 @@
 	// lethal force by themselves: seven of them did exactly that in the first live round with a thief.
 	if(ishuman(attacker) && sp_is_authority(attacker) && sp_is_arresting(attacker, reporter))
 		return
+	// A creature counts once, however many people call it in: two carp in the bar were five radio reports in two
+	// minutes, and the station was at red alert with lethal force authorised as the second carp went down.
+	if(sp_is_creature(attacker))
+		if(GLOB.sp_creatures_counted[REF(attacker)])
+			return
+		GLOB.sp_creatures_counted[REF(attacker)] = TRUE
 	set_blackboard_key(BB_SP_VIOLENCE_SEEN, (blackboard[BB_SP_VIOLENCE_SEEN] || 0) + 1)
 
 /**

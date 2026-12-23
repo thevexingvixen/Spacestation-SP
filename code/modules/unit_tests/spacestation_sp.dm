@@ -2534,6 +2534,12 @@
 	)
 	colleague_ai.on_heard_incident(officer, real_attack)
 	TEST_ASSERT_EQUAL(colleague_ai.blackboard[BB_SP_INCIDENT_TARGET], thug, "an actual attacker still gets answered")
+	// A colleague's stray swing in the scrum is not an attack either: the detective once jailed an officer over one.
+	colleague_ai.clear_blackboard_key(BB_SP_INCIDENT_TARGET)
+	colleague_ai.on_attacked(colleague, officer)
+	TEST_ASSERT(!colleague_ai.blackboard_key_exists(BB_SP_INCIDENT_TARGET), "an officer hit by a colleague does not go for them")
+	colleague_ai.on_attacked(colleague, thug)
+	TEST_ASSERT_EQUAL(colleague_ai.blackboard[BB_SP_INCIDENT_TARGET], thug, "but does go for anybody else who hits them")
 
 	// And the head of security, who walks the alert up on attacks, does not count the complaint either: seven of
 	// them from one prisoner on the way to the cell took a live round to red alert and lethal force.
@@ -3896,3 +3902,372 @@
 	TEST_ASSERT_EQUAL(sp_what_we_call(crew_ai, player), "Jo", "but by their name once it is known")
 	qdel(linger)
 	qdel(crew_ai)
+
+// --- Combat: creatures, self-defence and the kill scheme ---------------------------------------------------
+
+/// A creature going for a person is a threat; one minding its own business, a pet, or a dead one is not.
+/datum/unit_test/sp_creature_is_a_threat
+
+/datum/unit_test/sp_creature_is_a_threat/Run()
+	var/turf/spot = run_loc_floor_bottom_left
+	var/mob/living/carbon/human/crew = allocate(/mob/living/carbon/human/consistent, spot)
+	var/mob/living/basic/carp/carp = allocate(/mob/living/basic/carp, locate(spot.x + 2, spot.y, spot.z))
+	carp.ai_controller.set_ai_status(AI_STATUS_OFF)
+	TEST_ASSERT(sp_is_creature(carp), "a carp is a creature")
+	TEST_ASSERT(!sp_is_creature(crew), "a crew member is not")
+	TEST_ASSERT(!sp_hostile_creature(carp, crew), "a carp going for nobody is not yet a threat")
+	carp.ai_controller.set_blackboard_key(BB_CURRENT_TARGET, crew)
+	TEST_ASSERT(sp_hostile_creature(carp, crew), "one going for a person is")
+	var/mob/living/basic/pet/dog/corgi/dog = allocate(/mob/living/basic/pet/dog/corgi, locate(spot.x + 2, spot.y + 2, spot.z))
+	dog.ai_controller.set_ai_status(AI_STATUS_OFF)
+	dog.ai_controller.set_blackboard_key(BB_CURRENT_TARGET, crew)
+	TEST_ASSERT(!sp_hostile_creature(dog, crew), "a pet is one of ours, whatever it is chasing")
+	var/mob/living/basic/mouse/mouse = allocate(/mob/living/basic/mouse, locate(spot.x + 3, spot.y + 2, spot.z))
+	mouse.ai_controller.set_ai_status(AI_STATUS_OFF)
+	mouse.ai_controller.set_blackboard_key(BB_CURRENT_TARGET, crew)
+	TEST_ASSERT(!sp_hostile_creature(mouse, crew), "nor is a mouse, which keeps who it is running from where a carp keeps its prey")
+	carp.death()
+	TEST_ASSERT(!sp_hostile_creature(carp, crew), "and a dead carp is no threat to anybody")
+
+/// A creature in sight is called in once, by whoever sees it first, and security go for it.
+/datum/unit_test/sp_creature_is_called_in
+
+/datum/unit_test/sp_creature_is_called_in/Run()
+	var/turf/spot = run_loc_floor_bottom_left
+	var/mob/living/carbon/human/crew = allocate(/mob/living/carbon/human/consistent, spot)
+	var/mob/living/carbon/human/other = allocate(/mob/living/carbon/human/consistent, get_step(spot, NORTH))
+	var/mob/living/carbon/human/officer = allocate(/mob/living/carbon/human/consistent, locate(spot.x, spot.y + 3, spot.z))
+	crew.equip_to_slot_or_del(new /obj/item/radio/headset(crew), ITEM_SLOT_EARS)
+	var/mob/living/basic/carp/carp = allocate(/mob/living/basic/carp, locate(spot.x + 2, spot.y, spot.z))
+	carp.ai_controller.set_ai_status(AI_STATUS_OFF)
+	carp.ai_controller.set_blackboard_key(BB_CURRENT_TARGET, other)
+	var/datum/ai_controller/sp_crew/crew_ai = new(crew)
+	crew_ai.set_ai_status(AI_STATUS_OFF)
+	var/datum/ai_controller/sp_crew/other_ai = new(other)
+	other_ai.set_ai_status(AI_STATUS_OFF)
+	var/datum/ai_controller/sp_crew/security/officer_ai = new(officer)
+	officer_ai.set_ai_status(AI_STATUS_OFF)
+
+	var/datum/bt_node/ai_behavior/sp_scan_threats/scan = new
+	scan.perform(1, crew_ai)
+	TEST_ASSERT_EQUAL(crew_ai.blackboard[BB_SP_ATTACKER], carp, "a crew member who sees it treats it as they would an attacker")
+	var/datum/bt_node/ai_behavior/sp_report_attack/report = new
+	report.perform(1, crew_ai)
+	var/list/incident = crew_ai.blackboard[BB_SP_LAST_INCIDENT]
+	var/datum/weakref/attacker_ref = incident?[SP_INCIDENT_ATTACKER]
+	TEST_ASSERT_EQUAL(attacker_ref?.resolve(), carp, "and calls it in, with the creature in the report")
+	TEST_ASSERT(sp_creature_called_in(carp), "which is remembered")
+	other_ai.set_blackboard_key(BB_SP_ATTACKER, carp)
+	var/datum/bt_node/ai_behavior/sp_report_attack/again = new
+	again.perform(1, other_ai)
+	TEST_ASSERT(!length(other_ai.blackboard[BB_SP_LAST_INCIDENT]), "so a second witness does not call it in again")
+
+	officer_ai.on_heard_incident(crew, incident)
+	TEST_ASSERT_EQUAL(officer_ai.blackboard[BB_SP_INCIDENT_TARGET], carp, "an officer who hears it goes for the creature")
+	officer_ai.clear_blackboard_key(BB_SP_INCIDENT_TARGET)
+	officer_ai.on_creature_seen(carp)
+	TEST_ASSERT_EQUAL(officer_ai.blackboard[BB_SP_INCIDENT_TARGET], carp, "and so does one who sees it themselves")
+	// Two carp in a bar were five reports in two minutes, and the station was at red alert as the second went down.
+	var/mob/living/carbon/human/hos = allocate(/mob/living/carbon/human/consistent, locate(spot.x + 1, spot.y + 3, spot.z))
+	var/datum/ai_controller/sp_crew/security/hos/hos_ai = new(hos)
+	hos_ai.set_ai_status(AI_STATUS_OFF)
+	hos_ai.on_heard_incident(crew, incident)
+	hos_ai.on_heard_incident(other, incident)
+	TEST_ASSERT_EQUAL(hos_ai.blackboard[BB_SP_VIOLENCE_SEEN], 1, "the head of security counts one creature once, however many call it in")
+	GLOB.sp_creatures_counted -= REF(carp)
+	qdel(hos_ai)
+	GLOB.sp_creature_reports -= REF(carp)
+	qdel(scan)
+	qdel(report)
+	qdel(again)
+	qdel(crew_ai)
+	qdel(other_ai)
+	qdel(officer_ai)
+
+/// Crew with something worth swinging stand and face a creature; without, or as a medic, or against a person, they do not.
+/datum/unit_test/sp_crew_fight_or_flee
+
+/datum/unit_test/sp_crew_fight_or_flee/Run()
+	var/turf/spot = run_loc_floor_bottom_left
+	var/mob/living/carbon/human/crew = allocate(/mob/living/carbon/human/consistent, spot)
+	var/mob/living/carbon/human/medic = allocate(/mob/living/carbon/human/consistent, get_step(spot, NORTH))
+	var/mob/living/carbon/human/person = allocate(/mob/living/carbon/human/consistent, locate(spot.x, spot.y + 2, spot.z))
+	var/mob/living/basic/carp/carp = allocate(/mob/living/basic/carp, get_step(spot, EAST))
+	carp.ai_controller.set_ai_status(AI_STATUS_OFF)
+	crew.equip_to_slot_or_del(new /obj/item/storage/backpack(crew), ITEM_SLOT_BACK)
+	medic.equip_to_slot_or_del(new /obj/item/storage/backpack(medic), ITEM_SLOT_BACK)
+	var/datum/ai_controller/sp_crew/crew_ai = new(crew)
+	crew_ai.set_ai_status(AI_STATUS_OFF)
+	var/datum/ai_controller/sp_crew/medical/medic_ai = new(medic)
+	medic_ai.set_ai_status(AI_STATUS_OFF)
+	TEST_ASSERT_NULL(sp_best_weapon(crew), "empty hands are not a weapon")
+	TEST_ASSERT(!crew_ai.stands_and_fights(carp), "and nobody faces a carp with them")
+	var/obj/item/hatchet/toolbox = new(crew)
+	crew.equip_to_storage(toolbox, ITEM_SLOT_BACK, indirect_action = TRUE)
+	var/obj/item/hatchet/spare = new(medic)
+	medic.equip_to_storage(spare, ITEM_SLOT_BACK, indirect_action = TRUE)
+	TEST_ASSERT_EQUAL(sp_best_weapon(crew), toolbox, "a hatchet in the bag is")
+	TEST_ASSERT(crew_ai.stands_and_fights(carp), "and with one, a crew member stands their ground against a creature")
+	TEST_ASSERT(!medic_ai.stands_and_fights(carp), "a medic does not")
+	TEST_ASSERT(!crew_ai.stands_and_fights(person), "and nobody does against a person, who is reported and run from")
+	TEST_ASSERT(crew_ai.fights_when_cornered(carp), "anybody hits back at what is on top of them with nowhere to go")
+	person.forceMove(get_step(spot, WEST))
+	TEST_ASSERT(crew_ai.fights_when_cornered(person), "a person included")
+	person.mind_initialize()
+	person.mind.assigned_role = SSjob.get_job_type(/datum/job/security_officer)
+	TEST_ASSERT(!crew_ai.fights_when_cornered(person), "but not an officer: being arrested is not being attacked")
+
+	// The fight itself is the leaves security's response always had.
+	var/datum/bt_node/ai_behavior/sp_equip_best_weapon/draw = new
+	TEST_ASSERT(draw.perform(1, crew_ai) & AI_BEHAVIOR_SUCCEEDED, "the hatchet comes out")
+	TEST_ASSERT_EQUAL(crew.get_active_held_item(), toolbox, "into the hand")
+	crew_ai.set_blackboard_key(BB_SP_ATTACKER, carp)
+	var/datum/bt_node/ai_behavior/sp_attack_target/swing = new
+	swing.target_key = BB_SP_ATTACKER
+	var/before = carp.health
+	swing.perform(1, crew_ai)
+	sleep(0.2 SECONDS)
+	TEST_ASSERT(carp.health < before, "and the carp is hit with it")
+	qdel(draw)
+	qdel(swing)
+	qdel(crew_ai)
+	qdel(medic_ai)
+
+/// Security against a creature: no cuffs, no stun rounds, lethal without an order, and the baton as a club.
+/datum/unit_test/sp_security_faces_a_creature
+
+/datum/unit_test/sp_security_faces_a_creature/Run()
+	var/turf/spot = run_loc_floor_bottom_left
+	var/mob/living/carbon/human/officer = allocate(/mob/living/carbon/human/consistent, spot)
+	officer.equip_to_slot_or_del(new /obj/item/storage/backpack(officer), ITEM_SLOT_BACK)
+	var/mob/living/carbon/human/suspect = allocate(/mob/living/carbon/human/consistent, get_step(spot, NORTH))
+	var/mob/living/basic/carp/carp = allocate(/mob/living/basic/carp, get_step(spot, EAST))
+	carp.ai_controller.set_ai_status(AI_STATUS_OFF)
+	var/datum/ai_controller/sp_crew/security/officer_ai = new(officer)
+	officer_ai.set_ai_status(AI_STATUS_OFF)
+
+	var/datum/bt_node/decorator/sp_target_incapacitated/down = new
+	suspect.Paralyze(20 SECONDS)
+	officer_ai.set_blackboard_key(BB_SP_INCIDENT_TARGET, suspect)
+	TEST_ASSERT(down.check_condition(officer_ai), "a person knocked down is one to cuff")
+	carp.Stun(20 SECONDS)
+	officer_ai.set_blackboard_key(BB_SP_INCIDENT_TARGET, carp)
+	TEST_ASSERT(!down.check_condition(officer_ai), "a creature knocked down is not")
+
+	// A disabler has nothing lethal to fire, so the shot is not taken and the response falls through to the baton.
+	var/obj/item/gun/energy/disabler/disabler = new(officer)
+	officer.put_in_active_hand(disabler)
+	var/datum/bt_node/ai_behavior/sp_shoot_target/shoot = new
+	TEST_ASSERT(shoot.perform(1, officer_ai) & AI_BEHAVIOR_FAILED, "a disabler is not fired at a creature")
+	officer.dropItemToGround(disabler)
+	// An energy gun goes to lethal against a creature with no order given.
+	var/obj/item/gun/energy/e_gun/energy = new(officer)
+	officer.put_in_active_hand(energy)
+	var/datum/bt_node/ai_behavior/sp_set_fire_mode/mode = new
+	mode.perform(1, officer_ai)
+	TEST_ASSERT(sp_casing_is_lethal(energy.ammo_type[energy.select]), "an energy gun is set to lethal for a creature, with no order")
+	var/datum/bt_node/ai_behavior/sp_shoot_target/fire = new
+	TEST_ASSERT(!(fire.perform(1, officer_ai) & AI_BEHAVIOR_FAILED), "and fired")
+	sleep(0.5 SECONDS)
+	officer.dropItemToGround(energy)
+
+	// The baton, which only stuns on an ordinary swing, is swung as a club.
+	carp.revive(HEAL_ALL)
+	carp.ai_controller.set_ai_status(AI_STATUS_OFF)
+	var/obj/item/melee/baton/security/loaded/baton = new(officer)
+	officer.equip_to_storage(baton, ITEM_SLOT_BACK, indirect_action = TRUE)
+	var/datum/bt_node/ai_behavior/sp_equip_item/baton/draw = new
+	TEST_ASSERT(draw.perform(1, officer_ai) & AI_BEHAVIOR_SUCCEEDED, "the baton comes out")
+	officer.next_move = 0
+	officer.next_click = 0
+	var/before = carp.health
+	var/datum/bt_node/ai_behavior/sp_attack_target/swing = new
+	swing.perform(1, officer_ai)
+	sleep(0.2 SECONDS)
+	TEST_ASSERT(carp.health < before, "and does damage to a creature rather than stunning it")
+	for(var/datum/node as anything in list(down, shoot, mode, fire, draw, swing))
+		qdel(node)
+	qdel(officer_ai)
+
+/// Somebody cuffed for violence is written up for it, once, so there is a sentence to serve.
+/datum/unit_test/sp_violence_goes_on_the_record
+
+/datum/unit_test/sp_violence_goes_on_the_record/Run()
+	var/turf/spot = run_loc_floor_bottom_left
+	var/mob/living/carbon/human/officer = allocate(/mob/living/carbon/human/consistent, spot)
+	var/mob/living/carbon/human/prisoner = allocate(/mob/living/carbon/human/consistent, get_step(spot, EAST))
+	prisoner.real_name = "Testy McBrawler"
+	var/datum/record/crew/record = new(name = prisoner.real_name)
+	GLOB.manifest.general += record
+	var/datum/ai_controller/sp_crew/security/officer_ai = new(officer)
+	officer_ai.set_ai_status(AI_STATUS_OFF)
+	TEST_ASSERT_EQUAL(sp_sentence_time(prisoner), 0, "a clean record is nothing to serve")
+	prisoner.set_handcuffed(new /obj/item/restraints/handcuffs(prisoner))
+	officer_ai.set_blackboard_key(BB_SP_INCIDENT_TARGET, prisoner)
+	var/datum/bt_node/ai_behavior/sp_find_cell/find = new
+	find.perform(1, officer_ai)
+	TEST_ASSERT_EQUAL(length(record.crimes), 1, "somebody cuffed for violence is written up as they are taken in")
+	TEST_ASSERT(sp_sentence_time(prisoner) > 0, "so there is a sentence")
+	officer_ai.set_blackboard_key(BB_SP_INCIDENT_TARGET, prisoner)
+	var/datum/bt_node/ai_behavior/sp_find_cell/find_again = new
+	find_again.perform(1, officer_ai)
+	TEST_ASSERT_EQUAL(length(record.crimes), 1, "and not written up twice for the same thing")
+	GLOB.sp_assault_filed -= REF(prisoner)
+	GLOB.manifest.general -= record
+	qdel(record)
+	qdel(find)
+	qdel(find_again)
+	qdel(officer_ai)
+
+/// A kill scheme: who is picked, what is drawn, and when it counts as done.
+/datum/unit_test/sp_kill_scheme
+
+/datum/unit_test/sp_kill_scheme/Run()
+	var/turf/spot = run_loc_floor_bottom_left
+	var/mob/living/carbon/human/schemer = allocate(/mob/living/carbon/human/consistent, spot)
+	schemer.equip_to_slot_or_del(new /obj/item/storage/backpack(schemer), ITEM_SLOT_BACK)
+	var/mob/living/carbon/human/target = allocate(/mob/living/carbon/human/consistent, get_step(spot, EAST))
+	var/mob/living/carbon/human/officer = allocate(/mob/living/carbon/human/consistent, get_step(spot, NORTH))
+	var/mob/living/carbon/human/captain = allocate(/mob/living/carbon/human/consistent, locate(spot.x, spot.y + 2, spot.z))
+	var/mob/living/carbon/human/dead = allocate(/mob/living/carbon/human/consistent, locate(spot.x + 2, spot.y + 2, spot.z))
+	var/datum/ai_controller/sp_crew/antagonist/schemer_ai = new(schemer)
+	schemer_ai.set_ai_status(AI_STATUS_OFF)
+	var/datum/ai_controller/sp_crew/target_ai = new(target)
+	target_ai.set_ai_status(AI_STATUS_OFF)
+	var/datum/ai_controller/sp_crew/security/officer_ai = new(officer)
+	officer_ai.set_ai_status(AI_STATUS_OFF)
+	var/datum/ai_controller/sp_crew/captain_ai = new(captain)
+	captain_ai.set_ai_status(AI_STATUS_OFF)
+	captain.mind_initialize()
+	captain.mind.assigned_role = SSjob.get_job_type(/datum/job/captain)
+	var/datum/ai_controller/sp_crew/dead_ai = new(dead)
+	dead_ai.set_ai_status(AI_STATUS_OFF)
+	dead.death()
+	var/list/everyone = list(schemer, target, officer, captain, dead)
+	for(var/i in 1 to 10)
+		TEST_ASSERT_EQUAL(sp_pick_kill_target(schemer, everyone), target, "the target is crew: not security, not command, not the dead, not themselves")
+	TEST_ASSERT_NULL(sp_pick_kill_target(schemer, everyone, target), "and with them set aside there is nobody")
+
+	var/datum/sp_scheme/kill/scheme = sp_make_killer(schemer_ai, target)
+	TEST_ASSERT_NOTNULL(scheme, "the scheme is handed out")
+	var/obj/item/knife = sp_killer_knife(schemer)
+	TEST_ASSERT_NOTNULL(knife, "with a knife from the uplink")
+	TEST_ASSERT(sp_is_loot(knife, schemer), "which a search takes")
+	TEST_ASSERT_EQUAL(scheme.current_goal_atom(schemer_ai), target, "the target is who to keep near")
+	TEST_ASSERT(!scheme.check_progress(schemer_ai), "and the scheme is not done while they live")
+	target.death()
+	TEST_ASSERT(!scheme.check_progress(schemer_ai), "nor with the body lying in the open")
+	TEST_ASSERT_EQUAL(scheme.current_goal_atom(schemer_ai), target, "which is now what to go to")
+	scheme.body_dealt_with = TRUE
+	TEST_ASSERT(scheme.check_progress(schemer_ai), "but it is once the body has been dealt with")
+	for(var/datum/ai_controller/their_ai as anything in list(schemer_ai, target_ai, officer_ai, captain_ai, dead_ai))
+		qdel(their_ai)
+
+/// The schemer waits for a moment nobody can see, and what follows is the fight everybody has, which the target reports.
+/datum/unit_test/sp_schemer_waits_for_an_opening
+
+/datum/unit_test/sp_schemer_waits_for_an_opening/Run()
+	var/turf/spot = run_loc_floor_bottom_left
+	var/mob/living/carbon/human/schemer = allocate(/mob/living/carbon/human/consistent, spot)
+	schemer.equip_to_slot_or_del(new /obj/item/storage/backpack(schemer), ITEM_SLOT_BACK)
+	var/mob/living/carbon/human/target = allocate(/mob/living/carbon/human/consistent, get_step(spot, EAST))
+	target.equip_to_slot_or_del(new /obj/item/radio/headset(target), ITEM_SLOT_EARS)
+	var/mob/living/carbon/human/witness = allocate(/mob/living/carbon/human/consistent, locate(spot.x + 3, spot.y + 3, spot.z))
+	var/datum/ai_controller/sp_crew/antagonist/schemer_ai = new(schemer)
+	schemer_ai.set_ai_status(AI_STATUS_OFF)
+	var/datum/ai_controller/sp_crew/target_ai = new(target)
+	target_ai.set_ai_status(AI_STATUS_OFF)
+	var/datum/sp_scheme/kill/scheme = sp_make_killer(schemer_ai, target)
+	schemer_ai.set_blackboard_key(BB_SP_SCHEME_TARGET, target)
+
+	TEST_ASSERT(!sp_alone_together(schemer, target), "with somebody else in sight they are not alone")
+	var/datum/bt_node/ai_behavior/sp_await_opening/await = new
+	TEST_ASSERT(await.perform(1, schemer_ai) & AI_BEHAVIOR_FAILED, "so this is not the moment")
+	TEST_ASSERT(!schemer_ai.blackboard_key_exists(BB_SP_STRIKE_SINCE), "and nothing begins")
+	witness.forceMove(locate(spot.x + 40, spot.y + 40, spot.z))
+	TEST_ASSERT(sp_alone_together(schemer, target), "with nobody in sight they are")
+	TEST_ASSERT(await.perform(1, schemer_ai) & AI_BEHAVIOR_SUCCEEDED, "and it is")
+	TEST_ASSERT(schemer_ai.blackboard_key_exists(BB_SP_STRIKE_SINCE), "the attempt is under way")
+
+	// The fight is the shared leaves, pointed at the scheme's target.
+	var/datum/bt_node/ai_behavior/sp_equip_best_weapon/draw = new
+	TEST_ASSERT(draw.perform(1, schemer_ai) & AI_BEHAVIOR_SUCCEEDED, "the knife comes out")
+	TEST_ASSERT_EQUAL(schemer.get_active_held_item(), sp_killer_knife(schemer), "into the hand")
+	var/datum/bt_node/ai_behavior/sp_attack_target/swing = new
+	swing.target_key = BB_SP_SCHEME_TARGET
+	var/before = target.health
+	swing.perform(1, schemer_ai)
+	sleep(0.2 SECONDS)
+	TEST_ASSERT(target.health < before, "and the target is hurt")
+	// Which the target does something about: the defence every crew member has.
+	TEST_ASSERT_EQUAL(target_ai.blackboard[BB_SP_ATTACKER], schemer, "the target knows who did it")
+	var/datum/bt_node/ai_behavior/sp_report_attack/report = new
+	report.perform(1, target_ai)
+	var/list/incident = target_ai.blackboard[BB_SP_LAST_INCIDENT]
+	var/datum/weakref/attacker_ref = incident?[SP_INCIDENT_ATTACKER]
+	TEST_ASSERT_EQUAL(attacker_ref?.resolve(), schemer, "and says so over the radio, by name")
+	// A target who hits back is not something the schemer runs from; anybody else is.
+	schemer_ai.on_attacked(schemer, target)
+	TEST_ASSERT(!schemer_ai.blackboard_key_exists(BB_SP_ATTACKER), "the schemer does not flee their own target")
+	schemer_ai.on_attacked(schemer, witness)
+	TEST_ASSERT_EQUAL(schemer_ai.blackboard[BB_SP_ATTACKER], witness, "but does anybody else")
+
+	// An attempt that drags on is broken off, and the schemer lies low.
+	schemer_ai.set_blackboard_key(BB_SP_STRIKE_SINCE, world.time - SP_STRIKE_TIME - 1)
+	TEST_ASSERT(await.perform(1, schemer_ai) & AI_BEHAVIOR_FAILED, "an attempt that has gone on too long is broken off")
+	TEST_ASSERT(!schemer_ai.blackboard_key_exists(BB_SP_STRIKE_SINCE), "for now")
+	TEST_ASSERT(await.perform(1, schemer_ai) & AI_BEHAVIOR_FAILED, "and not begun again straight away, alone or not")
+	TEST_ASSERT_NULL(schemer.get_active_held_item(), "with the knife put away")
+	qdel(scheme)
+	for(var/datum/node as anything in list(await, draw, swing, report))
+		qdel(node)
+	qdel(schemer_ai)
+	qdel(target_ai)
+
+/// The body goes into a closet that can be opened, the scheme is then done, and the body still names who dragged it.
+/datum/unit_test/sp_schemer_hides_the_body
+
+/datum/unit_test/sp_schemer_hides_the_body/Run()
+	var/turf/spot = run_loc_floor_bottom_left
+	var/mob/living/carbon/human/body = allocate(/mob/living/carbon/human/consistent, spot)
+	var/mob/living/carbon/human/schemer = allocate(/mob/living/carbon/human/consistent, get_step(spot, EAST))
+	var/mob/living/carbon/human/detective = allocate(/mob/living/carbon/human/consistent, locate(spot.x + 1, spot.y + 2, spot.z))
+	body.real_name = "Testy McMissing"
+	schemer.real_name = "Testy McSchemer"
+	detective.real_name = "Testy McMarple"
+	schemer.dna.unique_identity = "testy-mcschemer"
+	schemer.equip_to_slot_or_del(new /obj/item/storage/backpack(schemer), ITEM_SLOT_BACK)
+	var/datum/record/crew/schemer_record = new(name = schemer.real_name, fingerprint = md5(schemer.dna.unique_identity))
+	GLOB.manifest.general += schemer_record
+	var/datum/ai_controller/sp_crew/antagonist/schemer_ai = new(schemer)
+	schemer_ai.set_ai_status(AI_STATUS_OFF)
+	var/datum/sp_scheme/kill/scheme = sp_make_killer(schemer_ai, body)
+	body.death()
+
+	// A locked locker right beside them is no use; the plain closet further on is.
+	var/obj/structure/closet/secure_closet/security/sec/locked = allocate(/obj/structure/closet/secure_closet/security/sec, get_step(spot, NORTH))
+	var/obj/structure/closet/closet = allocate(/obj/structure/closet, locate(spot.x + 2, spot.y, spot.z))
+	TEST_ASSERT(locked.locked, "the locker is locked")
+	TEST_ASSERT_EQUAL(sp_find_hiding_closet(body, schemer), closet, "a closet that opens is picked over a nearer locker that does not")
+	TEST_ASSERT_NULL(sp_find_hiding_closet(body, schemer, list(closet)), "and one already tried is not picked again")
+	var/datum/bt_node/ai_behavior/sp_find_hiding_place/find = new
+	TEST_ASSERT(find.perform(1, schemer_ai) & AI_BEHAVIOR_SUCCEEDED, "the schemer picks it")
+	TEST_ASSERT_EQUAL(schemer_ai.blackboard[BB_SP_HIDE_CLOSET], closet, "as where the body goes")
+	TEST_ASSERT_EQUAL(schemer.pulling, body, "and takes hold of the body")
+	TEST_ASSERT(sp_hide_body_in(schemer_ai, body, closet), "and puts it in")
+	TEST_ASSERT_EQUAL(body.loc, closet, "the body is inside")
+	TEST_ASSERT(!closet.opened, "with the closet shut on it")
+	TEST_ASSERT(!sp_is_body(body), "where nobody walking past will see it")
+	TEST_ASSERT(scheme.check_progress(schemer_ai), "which is the scheme done")
+
+	// Until somebody opens that closet, as crew who rummage do. Then it is a body like any other, with prints on it.
+	closet.open()
+	TEST_ASSERT(sp_is_body(body), "a closet opened tips the body out")
+	detective.forceMove(get_step(get_turf(body), NORTH))
+	var/list/findings = sp_read_scene(detective, body, get_turf(body))
+	TEST_ASSERT(length(findings[schemer.real_name]), "and whoever dragged it left their prints on it")
+	GLOB.manifest.general -= schemer_record
+	qdel(schemer_record)
+	qdel(scheme)
+	qdel(find)
+	qdel(schemer_ai)

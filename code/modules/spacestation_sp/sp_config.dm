@@ -92,6 +92,14 @@
 /// paddles, the detective's reading of the scene and the arrest can be watched in one round. Config key: SP_DEBUG_BODY
 /datum/config_entry/flag/sp_debug_body
 
+/// Debug: ninety seconds in, one AI crew member arrives with a kill scheme and a knife from the uplink, so the
+/// scheme, the victim's defence, the arrest and the hidden body can be watched. Config key: SP_DEBUG_KILLER
+/datum/config_entry/flag/sp_debug_killer
+
+/// Debug: two minutes in, two space carp in a corridor, so the crew's and security's answer to a creature can
+/// be watched (the sighting, fight or flight, officers putting it down). Config key: SP_DEBUG_CREATURES
+/datum/config_entry/flag/sp_debug_creatures
+
 /// Debug: two minutes in, send a stand-in player to visit the crew and log what they hear, see and click
 /// (sp_stand_in.dm), so the player's side of conversation can be checked with nobody at the keyboard.
 /// Config key: SP_DEBUG_STAND_IN
